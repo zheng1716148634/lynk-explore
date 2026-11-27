@@ -186,6 +186,33 @@ lynk-explore/
 - 想要分享 / 举报 / 收藏 / 关注：接口已在 docs 中列出，按 `routes/explore.js` 的写法加路由即可。
 - 想换端口：`PORT=6000 npm start`。
 
+## 部署到 Vercel
+
+本项目不是构建型框架（没有 build 产物），而是「`api/index.js` 一个 Serverless 函数 + `public/` 静态文件」，
+`vercel.json` 里的 rewrite 把所有请求都收进这个函数：
+
+- `api/index.js` → 函数入口，导出 `src/server.js` 的 handler
+- `functions.api/index.js.includeFiles = public/**` → 把静态页打进函数包
+- `rewrites` → `/(.*)` 转成 `/api/index?__lx_path=/$1`，函数再从 `__lx_path` 还原原始路径
+
+Vercel 项目设置请按下面来（Import 之后在 Settings → Build & Development Settings 里）：
+
+| 项 | 值 |
+| --- | --- |
+| Framework Preset | **Other**（不要选 Node） |
+| Build Command | 留空 / Override 后清空 |
+| Output Directory | 留空 / Override 后清空 |
+| Install Command | 默认 |
+| Root Directory | 空（仓库根就是项目根） |
+
+> 选 `Node` 预设时，Vercel 会把 `package.json` 的 `main`（`src/server.js`）当成整站服务入口，
+> 而它原本只导出 `{ handler }`，入口识别失败，整站会 500/404 —— 页面就会「打不开」。
+> 现在 `src/server.js` 和 `api/index.js` 都同时导出可调用函数与 `.default` / `.handler`，两种预设都能跑，
+> 但仍建议用 **Other**，走静态 + 函数的常规路径。
+
+改完设置后必须 **Redeploy**（设置只对新部署生效）。验证：打开 `https://<你的域名>/api/health`，
+应返回 `{"ok":true,...,"publicOk":true}`；`publicOk` 为 `false` 说明静态文件没打进函数包。
+
 ## 说明
 
 本项目仅用于个人学习与本地调试，接口与内容版权归领克汽车所有；请勿用于批量抓取或商业用途。

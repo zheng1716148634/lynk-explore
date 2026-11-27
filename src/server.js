@@ -11,7 +11,27 @@ const authRoutes = require('./routes/auth');
 const exploreRoutes = require('./routes/explore');
 const autoRoutes = require('./routes/auto');
 
-const PUBLIC_DIR = path.join(__dirname, '..', 'public');
+// 静态目录：本地开发是 <repo>/public；Vercel 打包后位置可能变成 /var/task/public，
+// 所以这里按候选路径找一遍（以 login.html 作为标记文件），避免打包后 404。
+function pickPublicDir() {
+  const cands = [
+    process.env.LYNK_PUBLIC_DIR,
+    path.join(__dirname, '..', 'public'),
+    path.join(process.cwd(), 'public'),
+    path.join(process.cwd(), '..', 'public'),
+    '/var/task/public',
+  ].filter(Boolean);
+  for (const dir of cands) {
+    try {
+      if (fs.existsSync(path.join(dir, 'login.html'))) return dir;
+    } catch (_) {
+      /* ignore */
+    }
+  }
+  return path.join(__dirname, '..', 'public');
+}
+
+const PUBLIC_DIR = pickPublicDir();
 const START_AT = Date.now();
 
 /* ------------------------------------------------------------------ */
@@ -205,9 +225,18 @@ async function handle(req, res) {
 
   // 健康检查
   if (pathname === '/api/health') {
+    let publicOk = false;
+    try {
+      publicOk = fs.existsSync(path.join(PUBLIC_DIR, PAGES['/login']));
+    } catch (_) {
+      publicOk = false;
+    }
     return sendJson(res, 200, {
       ok: true,
       uptime: Math.round((Date.now() - START_AT) / 1000),
+      serverless: Boolean(cfg.IS_SERVERLESS),
+      publicDir: PUBLIC_DIR,
+      publicOk,
       browserLogin: Boolean(!cfg.IS_SERVERLESS && require('./browser-login').loadPlaywright()),
     });
   }
@@ -276,7 +305,12 @@ async function handle(req, res) {
   return sendFile(res, full);
 }
 
-module.exports = { handler: handle };
+// 兼容多种入口约定：
+// - api/index.js 里用 require('../src/server').handler
+// - Vercel "Node" 预设把 main（src/server.js）当成整站入口时，需要直接可调用
+module.exports = handle;
+module.exports.handler = handle;
+module.exports.default = handle;
 
 // 本地直接 `node src/server.js` 时才监听端口；Serverless 只导出 handle
 if (require.main === module) {
