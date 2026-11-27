@@ -14,8 +14,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const cfg = require('./config');
 
-const DATA_DIR = path.join(__dirname, '..', 'data');
+const DATA_DIR = cfg.DATA_DIR;
 const CONFIG_FILE = path.join(DATA_DIR, 'ai-config.json');
 
 const DEFAULTS = {
