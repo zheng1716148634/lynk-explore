@@ -1,0 +1,17 @@
+{
+  "name": "lynk-explore",
+  "version": "1.0.0",
+  "private": true,
+  "description": "领克 App H5「领地 / 探索」模块复刻：登录页、列表页、详情页与评论区，接口直连官方网关",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "optionalDependencies": {
+    "playwright-core": "^1.49.0"
+  }
+}

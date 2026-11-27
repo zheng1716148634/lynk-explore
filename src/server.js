@@ -1,0 +1,281 @@
+'use strict';
+
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const { URL } = require('url');
+
+const cfg = require('./config');
+const sessions = require('./sessions');
+const authRoutes = require('./routes/auth');
+const exploreRoutes = require('./routes/explore');
+const autoRoutes = require('./routes/auto');
+
+const PUBLIC_DIR = path.join(__dirname, '..', 'public');
+const START_AT = Date.now();
+
+/* ------------------------------------------------------------------ */
+/* 路由表                                                              */
+/* ------------------------------------------------------------------ */
+
+const routes = [
+  ['GET', '/api/auth/captcha/config', authRoutes.captchaConfig],
+  ['POST', '/api/auth/captcha/validate', authRoutes.captchaValidate],
+  ['POST', '/api/auth/sms/send', authRoutes.smsSend],
+  ['POST', '/api/auth/sms/login', authRoutes.smsLogin],
+  ['POST', '/api/auth/password/login', authRoutes.passwordLogin],
+  ['POST', '/api/auth/browser/start', authRoutes.browserStart],
+  ['GET', '/api/auth/browser/status', authRoutes.browserStatus],
+  ['POST', '/api/auth/browser/cancel', authRoutes.browserCancel],
+  ['POST', '/api/auth/token', authRoutes.tokenLogin],
+  ['GET', '/api/auth/me', authRoutes.me],
+  ['POST', '/api/auth/logout', authRoutes.logout],
+
+  ['GET', '/api/explore/tabs', exploreRoutes.tabs],
+  ['GET', '/api/explore/feed', exploreRoutes.feed],
+  ['GET', '/api/explore/article', exploreRoutes.article],
+  ['GET', '/api/explore/comments', exploreRoutes.comments],
+  ['GET', '/api/explore/comments/hot', exploreRoutes.hotComments],
+  ['POST', '/api/explore/comment', exploreRoutes.createComment],
+  ['DELETE', '/api/explore/comment', exploreRoutes.deleteComment],
+  ['POST', '/api/explore/thumb', exploreRoutes.thumb],
+
+  ['GET', '/api/auto/config', autoRoutes.getConfig],
+  ['POST', '/api/auto/config', autoRoutes.saveConfig],
+  ['POST', '/api/auto/models', autoRoutes.models],
+  ['POST', '/api/auto/preview', autoRoutes.preview],
+  ['POST', '/api/auto/start', autoRoutes.start],
+  ['POST', '/api/auto/stop', autoRoutes.stop],
+  ['GET', '/api/auto/status', autoRoutes.status],
+  ['POST', '/api/auto/reset', autoRoutes.reset],
+];
+
+/* ------------------------------------------------------------------ */
+/* 静态资源                                                            */
+/* ------------------------------------------------------------------ */
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+  '.webp': 'image/webp',
+};
+
+const PAGES = {
+  '/login': 'login.html',
+  '/list': 'list.html',
+  '/article': 'article.html',
+  '/auto': 'auto.html',
+};
+
+function sendFile(res, filePath) {
+  fs.readFile(filePath, (err, buf) => {
+    if (err) {
+      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end('页面不存在');
+      return;
+    }
+    res.writeHead(200, {
+      'content-type': MIME[path.extname(filePath).toLowerCase()] || 'application/octet-stream',
+      'cache-control': 'no-cache',
+    });
+    res.end(buf);
+  });
+}
+
+function sendJson(res, status, obj) {
+  const body = JSON.stringify(obj);
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+  });
+  res.end(body);
+}
+
+/* ------------------------------------------------------------------ */
+/* 图片代理（防盗链 / 跨域）                                            */
+/* ------------------------------------------------------------------ */
+
+const IMG_HOST_ALLOW = /(^|\.)(lynkco\.com|lynkco\.cn|lynkco-test\.com|geely\.com|aliyuncs\.com|bytegoofy\.com)$/i;
+const imgCache = new Map();
+let imgCacheBytes = 0;
+const IMG_CACHE_LIMIT = 40 * 1024 * 1024;
+
+async function imageProxy(query, res) {
+  let target;
+  try {
+    target = new URL(String(query.u || ''));
+  } catch (_) {
+    res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' });
+    res.end('bad url');
+    return;
+  }
+  if (!/^https?:$/.test(target.protocol) || !IMG_HOST_ALLOW.test(target.hostname)) {
+    res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' });
+    res.end('host not allowed');
+    return;
+  }
+
+  const key = target.toString();
+  const hit = imgCache.get(key);
+  if (hit) {
+    res.writeHead(200, {
+      'content-type': hit.type,
+      'cache-control': 'public, max-age=86400',
+      'content-length': hit.buf.length,
+    });
+    res.end(hit.buf);
+    return;
+  }
+
+  try {
+    const r = await fetch(key, {
+      headers: { referer: 'https://h5.lynkco.com/', 'user-agent': cfg.UA },
+    });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const type = r.headers.get('content-type') || 'image/jpeg';
+    const buf = Buffer.from(await r.arrayBuffer());
+    if (buf.length < 4 * 1024 * 1024) {
+      imgCache.set(key, { type, buf });
+      imgCacheBytes += buf.length;
+      if (imgCacheBytes > IMG_CACHE_LIMIT) {
+        for (const [k, v] of imgCache) {
+          imgCache.delete(k);
+          imgCacheBytes -= v.buf.length;
+          if (imgCacheBytes < IMG_CACHE_LIMIT * 0.7) break;
+        }
+      }
+    }
+    res.writeHead(200, { 'content-type': type, 'cache-control': 'public, max-age=86400' });
+    res.end(buf);
+  } catch (e) {
+    res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' });
+    res.end('image fetch failed');
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* 主处理                                                              */
+/* ------------------------------------------------------------------ */
+
+function readBody(req) {
+  return new Promise((resolve) => {
+    let raw = '';
+    let size = 0;
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > 1024 * 1024) {
+        req.destroy();
+        return;
+      }
+      raw += c;
+    });
+    req.on('end', () => {
+      if (!raw) return resolve({});
+      try {
+        resolve(JSON.parse(raw));
+      } catch (_) {
+        resolve({});
+      }
+    });
+    req.on('error', () => resolve({}));
+  });
+}
+
+const server = http.createServer(async (req, res) => {
+  const u = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
+  const pathname = decodeURIComponent(u.pathname);
+  const query = Object.fromEntries(u.searchParams.entries());
+
+  res.setHeader('x-content-type-options', 'nosniff');
+
+  // 图片代理
+  if (pathname === '/api/img') return imageProxy(query, res);
+
+  // 健康检查
+  if (pathname === '/api/health') {
+    return sendJson(res, 200, {
+      ok: true,
+      uptime: Math.round((Date.now() - START_AT) / 1000),
+      browserLogin: Boolean(require('./browser-login').loadPlaywright()),
+    });
+  }
+
+  // API 路由
+  const route = routes.find(([m, p]) => m === req.method && p === pathname);
+  if (route) {
+    const cookies = sessions.parseCookies(req);
+    const session = sessions.get(cookies.lx_sid) || null;
+
+    const ctx = {
+      req,
+      res,
+      query,
+      body: req.method === 'POST' || req.method === 'DELETE' ? await readBody(req) : {},
+      session,
+      token: session ? session.token : '',
+      deviceId: String(req.headers['x-device-id'] || ''),
+      setSessionCookie(sid) {
+        res.setHeader(
+          'set-cookie',
+          'lx_sid=' + sid + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' + Math.floor(cfg.SESSION_TTL / 1000)
+        );
+      },
+      clearSessionCookie() {
+        res.setHeader('set-cookie', 'lx_sid=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
+      },
+    };
+
+    try {
+      const out = await route[2](ctx);
+      if (!res.writableEnded) sendJson(res, 200, out);
+    } catch (err) {
+      console.error('[api]', pathname, err.message);
+      if (!res.writableEnded) {
+        sendJson(res, 200, {
+          ok: false,
+          message: err.message || '服务异常',
+          code: 'server.error',
+        });
+      }
+    }
+    return;
+  }
+
+  if (pathname.startsWith('/api/')) {
+    return sendJson(res, 404, { ok: false, message: '接口不存在' });
+  }
+
+  // 页面
+  if (pathname === '/' || pathname === '/index.html') {
+    const cookies = sessions.parseCookies(req);
+    const session = sessions.get(cookies.lx_sid);
+    res.writeHead(302, { location: session ? '/list' : '/login' });
+    return res.end();
+  }
+  if (PAGES[pathname]) return sendFile(res, path.join(PUBLIC_DIR, PAGES[pathname]));
+
+  // 静态文件
+  const safe = path.normalize(pathname).replace(/^([/\\])+/, '');
+  const full = path.join(PUBLIC_DIR, safe);
+  if (!full.startsWith(PUBLIC_DIR)) {
+    res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' });
+    return res.end('forbidden');
+  }
+  return sendFile(res, full);
+});
+
+server.listen(cfg.PORT, () => {
+  console.log('');
+  console.log('  领克·领地 复刻版已启动');
+  console.log('  本地地址： http://localhost:' + cfg.PORT);
+  console.log('  登录页：   http://localhost:' + cfg.PORT + '/login');
+  console.log('  列表页：   http://localhost:' + cfg.PORT + '/list');
+  console.log('');
+});

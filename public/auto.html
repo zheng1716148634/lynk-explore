@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>AI 自动评论 · 领克领地</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23111214'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%23e6002d'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/assets/style.css" />
+</head>
+<body>
+  <div class="app-shell auto-page">
+    <header class="auto-head">
+      <div class="auto-head-bar">
+        <a class="auto-back" href="/list">‹ 返回</a>
+        <span class="auto-head-title">AI 自动评论</span>
+        <span class="auto-head-dot"></span>
+      </div>
+      <h1>让它像车主一样去留言</h1>
+      <p>逐篇读内容（文字 + 图片）→ 生成一条评论 → 自动发送 → 间隔一会儿再下一篇</p>
+    </header>
+
+    <div class="auto-login-tip" id="loginTip" style="display:none">
+      还没有登录，自动评论会用你的账号发出去。
+      <a href="/login">去登录 →</a>
+    </div>
+
+    <!-- 运行状态 -->
+    <section class="auto-card auto-status" id="statusCard">
+      <div class="auto-status-top">
+        <div class="auto-state">
+          <span class="auto-led" id="led"></span>
+          <span id="stateText">未运行</span>
+        </div>
+        <div class="auto-nums">
+          <span><b id="numSent">0</b>已发</span>
+          <span><b id="numFailed">0</b>失败</span>
+          <span><b id="numSkipped">0</b>跳过</span>
+        </div>
+      </div>
+
+      <div class="auto-current" id="currentBox" style="display:none">
+        <div class="auto-current-title" id="currentTitle"></div>
+        <div class="auto-current-comment" id="currentComment"></div>
+      </div>
+
+      <div class="auto-mask" id="coolingBox" style="display:none">
+        冷却中，<b id="coolLeft">--</b> 秒后处理下一篇
+      </div>
+
+      <div class="auto-actions">
+        <button class="btn btn-primary auto-btn" id="startBtn">开始自动评论</button>
+        <button class="btn auto-btn auto-btn-stop" id="stopBtn" style="display:none">停止</button>
+      </div>
+
+      <div class="auto-actions auto-actions-sub">
+        <button class="auto-link" id="previewBtn">先看一条生成效果（不发送）</button>
+        <button class="auto-link" id="resetBtn">清空已评论记录<span id="commentedCount"></span></button>
+      </div>
+
+      <div class="auto-preview" id="previewBox" style="display:none">
+        <div class="auto-preview-head">生成的评论预览</div>
+        <div class="auto-preview-body" id="previewText"></div>
+      </div>
+    </section>
+
+    <!-- AI 配置 -->
+    <section class="auto-card">
+      <h2 class="auto-h2">AI 配置</h2>
+      <p class="auto-hint">支持任意 OpenAI 兼容接口。填好地址和 Key 后点「获取模型」自动列出可用模型。</p>
+
+      <label class="auto-label">API 地址</label>
+      <input class="auto-input" id="baseUrl" placeholder="https://api.openai.com/v1" autocomplete="off" />
+      <div class="auto-presets" id="presets">
+        <button data-url="https://api.openai.com/v1">OpenAI</button>
+        <button data-url="https://api.deepseek.com/v1">DeepSeek</button>
+        <button data-url="https://dashscope.aliyuncs.com/compatible-mode/v1">通义千问</button>
+        <button data-url="https://open.bigmodel.cn/api/paas/v4">智谱 GLM</button>
+        <button data-url="http://127.0.0.1:11434/v1">Ollama</button>
+      </div>
+
+      <label class="auto-label">API Key</label>
+      <div class="auto-row">
+        <input class="auto-input" id="apiKey" type="password" placeholder="sk-..." autocomplete="off" />
+        <button class="auto-mini-btn" id="modelsBtn" type="button">获取模型</button>
+      </div>
+      <div class="auto-hint" id="keyHint"></div>
+
+      <label class="auto-label">模型</label>
+      <input class="auto-input" id="model" list="modelList" placeholder="点「获取模型」或手动填写，如 gpt-4o-mini" autocomplete="off" />
+      <datalist id="modelList"></datalist>
+
+      <div class="auto-grid2">
+        <div>
+          <label class="auto-label">温度 <span class="auto-val" id="tempVal">0.85</span></label>
+          <input class="auto-range" id="temperature" type="range" min="0" max="1.5" step="0.05" value="0.85" />
+        </div>
+        <div>
+          <label class="auto-label">单条字数</label>
+          <div class="auto-row">
+            <input class="auto-input auto-input-sm" id="minLen" type="number" min="5" max="120" />
+            <span class="auto-dash">-</span>
+            <input class="auto-input auto-input-sm" id="maxLen" type="number" min="10" max="300" />
+          </div>
+        </div>
+      </div>
+
+      <label class="auto-label">人设（它是谁）</label>
+      <textarea class="auto-textarea" id="persona" rows="3"></textarea>
+
+      <label class="auto-label">风格要求（怎么写）</label>
+      <textarea class="auto-textarea" id="style" rows="4"></textarea>
+
+      <div class="auto-switch-row">
+        <label class="auto-switch">
+          <input type="checkbox" id="vision" />
+          <span>让模型看图</span>
+        </label>
+        <label class="auto-switch">
+          <input type="checkbox" id="emoji" />
+          <span>允许 emoji</span>
+        </label>
+      </div>
+
+      <h2 class="auto-h2 auto-h2-gap">运行参数</h2>
+      <div class="auto-grid3">
+        <div>
+          <label class="auto-label">最小间隔(秒)</label>
+          <input class="auto-input" id="minDelaySec" type="number" min="5" max="600" />
+        </div>
+        <div>
+          <label class="auto-label">最大间隔(秒)</label>
+          <input class="auto-input" id="maxDelaySec" type="number" min="5" max="900" />
+        </div>
+        <div>
+          <label class="auto-label">本轮上限(条)</label>
+          <input class="auto-input" id="maxPerRun" type="number" min="1" max="100" />
+        </div>
+      </div>
+
+      <div class="auto-switch-row auto-switch-col">
+        <label class="auto-switch">
+          <input type="checkbox" id="dryRun" />
+          <span>试运行：只生成不发送</span>
+        </label>
+        <label class="auto-switch">
+          <input type="checkbox" id="skipCommented" />
+          <span>跳过已经评论过的内容</span>
+        </label>
+        <label class="auto-switch">
+          <input type="checkbox" id="onlyWithImage" />
+          <span>只处理带封面的内容</span>
+        </label>
+      </div>
+
+      <button class="btn btn-primary btn-block auto-save" id="saveBtn">保存配置</button>
+      <div class="auto-save-tip" id="saveTip"></div>
+    </section>
+
+    <!-- 日志 -->
+    <section class="auto-card">
+      <h2 class="auto-h2">运行日志 <button class="auto-clear" id="clearLog">清空</button></h2>
+      <div class="auto-log" id="logList">
+        <div class="auto-log-empty">还没有日志。配置好模型后点上面的「开始自动评论」。</div>
+      </div>
+    </section>
+
+    <footer class="auto-foot">
+      评论内容由你配置的模型生成，发送使用你登录的账号。<br />
+      建议先用「试运行」看几条效果，确认语气合适再正式发送。
+    </footer>
+  </div>
+
+  <script src="/assets/app.js"></script>
+  <script src="/assets/auto.js"></script>
+</body>
+</html>

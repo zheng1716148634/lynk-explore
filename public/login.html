@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>登录 · 领克领地</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23111214'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%23e6002d'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/assets/style.css" />
+</head>
+<body>
+  <div class="app-shell login-page">
+    <header class="login-hero">
+      <div class="login-brand"><span class="dot"></span> LYNK &amp; CO · 领地</div>
+      <h1 class="login-title">欢迎回来</h1>
+      <p class="login-sub">登录后即可浏览探索内容、参与评论互动</p>
+    </header>
+
+    <div class="login-tabs" id="tabs">
+      <button class="login-tab active" data-mode="sms">验证码登录</button>
+      <button class="login-tab" data-mode="password">密码登录</button>
+    </div>
+
+    <div class="login-form">
+      <div class="field">
+        <span class="prefix">+86</span>
+        <input id="account" type="tel" inputmode="numeric" maxlength="11" placeholder="请输入手机号" autocomplete="tel" />
+      </div>
+
+      <div class="field" id="smsField">
+        <input id="code" type="tel" inputmode="numeric" maxlength="6" placeholder="请输入短信验证码" />
+        <button class="ghost-btn" id="sendCode">获取验证码</button>
+      </div>
+
+      <div class="field" id="pwdField" style="display:none">
+        <input id="password" type="password" placeholder="请输入登录密码" autocomplete="current-password" />
+      </div>
+
+      <div class="login-actions">
+        <button class="btn btn-primary btn-block" id="submitBtn">登录</button>
+        <label class="login-agree">
+          <input type="checkbox" id="agree" checked />
+          <span>登录即表示同意《领克用户服务协议》与《隐私政策》，本页面仅用于个人调试与学习。</span>
+        </label>
+      </div>
+
+      <div class="login-alert" id="alert"></div>
+
+      <p style="margin:14px 0 0;font-size:11.5px;line-height:1.7;color:rgba(255,255,255,.34)">
+        点「获取验证码」会先弹出官方同款滑块验证，拖动完成后才会真正发送短信。
+        若滑块加载失败，可改用下方「使用官方登录页登录」。
+      </p>
+    </div>
+
+    <div class="login-divider">其他登录方式</div>
+
+    <button class="alt-card" id="browserLogin">
+      <span class="ic">🖥</span>
+      <span class="tx">
+        <b>使用官方登录页登录（备用）</b>
+        <span>滑块加载不出来时改用这个：本机打开官方窗口，登录后自动回填</span>
+      </span>
+      <span class="arrow">›</span>
+    </button>
+
+    <details class="advanced">
+      <summary>高级：手动粘贴 accessToken</summary>
+      <textarea id="rawToken" placeholder="把官方登录后 localStorage 里的 LYNKCO-AUTH-TOKEN 粘贴到这里"></textarea>
+      <button class="btn btn-ghost btn-block" id="tokenLogin" style="margin-top:10px;height:40px;font-size:14px">使用该 token 登录</button>
+    </details>
+
+    <footer class="login-foot">
+      接口直连官方网关，账号与密码不会保存在本机，仅保存登录后返回的 token。<br />
+      滑块无法加载时，可退而使用上面的官方登录窗口。
+    </footer>
+  </div>
+
+  <!-- 人机验证加载遮罩（极验滑块弹出前显示） -->
+  <div class="captcha-mask" id="captchaMask">
+    <div class="captcha-card">
+      <span class="spinner"></span>
+      <span id="captchaText">正在加载安全验证…</span>
+    </div>
+  </div>
+
+  <!-- 官方登录窗口弹层 -->
+  <div class="modal-mask" id="browserModal">
+    <div class="modal">
+      <h3>官方登录窗口</h3>
+      <p>已在你本机打开领克官方登录页，请在窗口中完成登录（短信验证码 / 密码均可）。登录成功后本页会自动继续。</p>
+      <div class="modal-status">
+        <span class="spinner" id="bStatusSpin"></span>
+        <span id="bStatusText">正在打开…</span>
+      </div>
+      <button class="btn btn-ghost btn-block" id="bCancel">取消</button>
+    </div>
+  </div>
+
+  <script src="/assets/app.js"></script>
+  <script src="/assets/login.js"></script>
+</body>
+</html>
