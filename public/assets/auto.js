@@ -6,19 +6,41 @@
   const state = {
     loggedIn: false,
     running: false,
-    maskedKey: '',
     polling: null,
     lastLogKey: '',
     coolingUntil: 0,
+    dirty: false,
+    savedText: '',
+    profiles: [],
+    activeId: '',
+    editingId: '',
+    pfModels: [],
   };
+
+  /** 底部操作条上的小状态行 */
+  function setSaveTip(text, dirty, live) {
+    const el = $('saveTip');
+    el.textContent = text || '';
+    el.classList.toggle('dirty', Boolean(dirty));
+    el.classList.toggle('live', Boolean(live));
+    state.dirty = Boolean(dirty);
+  }
+
+  function markDirty() {
+    if (state.dirty) return;
+    setSaveTip('有未保存的改动', true);
+  }
+
+  /** 文本框按内容自适应高度 */
+  function autoGrow(el) {
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = Math.max(el.scrollHeight, 66) + 'px';
+  }
 
   /* ---------------- 配置读写 ---------------- */
 
   function fill(cfg) {
-    $('baseUrl').value = cfg.baseUrl || '';
-    $('apiKey').value = '';
-    $('apiKey').placeholder = cfg.hasKey ? cfg.apiKeyMasked + '（已保存，留空则不修改）' : 'sk-...';
-    $('model').value = cfg.model || '';
     $('temperature').value = cfg.temperature;
     $('tempVal').textContent = Number(cfg.temperature).toFixed(2);
     $('minLen').value = cfg.minLen;
@@ -33,15 +55,11 @@
     $('dryRun').checked = Boolean(cfg.dryRun);
     $('skipCommented').checked = Boolean(cfg.skipCommented);
     $('onlyWithImage').checked = Boolean(cfg.onlyWithImage);
-    $('keyHint').textContent = cfg.hasKey ? '已保存 Key：' + cfg.apiKeyMasked : '还没有保存 Key';
-    state.maskedKey = cfg.apiKeyMasked || '';
+    renderApiBar(cfg);
   }
 
   function collect() {
     return {
-      baseUrl: $('baseUrl').value.trim(),
-      apiKey: $('apiKey').value.trim(),
-      model: $('model').value.trim(),
       temperature: Number($('temperature').value),
       minLen: Number($('minLen').value),
       maxLen: Number($('maxLen').value),
@@ -80,45 +98,205 @@
     try {
       const r = await api('/api/auto/config', { method: 'POST', body: cfg });
       fill(r.config);
-      $('saveTip').textContent = '已保存 · ' + new Date().toLocaleTimeString();
-      if (!silent) toast('配置已保存');
+      autoGrow($('persona'));
+      autoGrow($('style'));
+      state.savedText = '已保存 · ' + new Date().toLocaleTimeString();
+      setSaveTip(state.savedText, false, false);
+      if (!silent) toast('设置已保存');
       return true;
     } catch (e) {
-      $('saveTip').textContent = '';
+      setSaveTip('', false);
       toast(e.message);
       return false;
     } finally {
       if (!silent) {
         btn.disabled = false;
-        btn.textContent = '保存配置';
+        btn.textContent = '保存设置';
       }
     }
   }
 
-  /* ---------------- 模型列表 ---------------- */
+  /* ---------------- 当前 API 摘要条 ---------------- */
 
-  async function fetchModels() {
-    const btn = $('modelsBtn');
+  function activeProfile() {
+    return state.profiles.find((p) => p.id === state.activeId) || null;
+  }
+
+  function renderApiBar(cfg) {
+    state.profiles = (cfg && cfg.profiles) || [];
+    state.activeId = (cfg && cfg.activeId) || '';
+    const p = activeProfile();
+
+    if (!p) {
+      $('apiName').textContent = '还没有配置 API';
+      $('apiMeta').textContent = '点这里填地址、Key 和模型';
+      $('apiDot').classList.remove('ok');
+      $('apiBtnText').textContent = '配置';
+      return;
+    }
+
+    $('apiName').textContent = p.name || p.host || '未命名配置';
+    const bits = [p.model || '未选模型'];
+    // 名字本身就是域名时不再重复显示
+    if (p.host && p.name !== p.host) bits.push(p.host);
+    if (!p.hasKey) bits.push('没有 Key');
+    $('apiMeta').textContent = bits.join(' · ');
+    $('apiDot').classList.toggle('ok', Boolean(p.model));
+    $('apiBtnText').textContent = state.profiles.length > 1 ? '切换' : '配置';
+  }
+
+  /* ---------------- API 配置面板 ---------------- */
+
+  const MODEL_SENTINEL = '__manual__';
+
+  function openSheet() {
+    $('apiSheetMask').hidden = false;
+    document.body.classList.add('auto-locked');
+    renderProfiles();
+    editProfile(state.activeId);
+  }
+
+  function closeSheet() {
+    $('apiSheetMask').hidden = true;
+    document.body.classList.remove('auto-locked');
+    state.pfModels = [];
+  }
+
+  function renderProfiles() {
+    const box = $('apiProfiles');
+    if (!state.profiles.length) {
+      box.innerHTML = '<div class="auto-profiles-empty">还没有保存过配置，填下面这一套就能用</div>';
+      $('apiNewBtn').style.display = 'none';
+      return;
+    }
+    $('apiNewBtn').style.display = '';
+    box.innerHTML = state.profiles
+      .map((p) => {
+        const on = p.id === state.activeId;
+        const ed = p.id === state.editingId;
+        return (
+          '<button class="auto-profile' +
+          (on ? ' on' : '') +
+          (ed ? ' editing' : '') +
+          '" type="button" data-id="' +
+          esc(p.id) +
+          '">' +
+          '<span class="auto-profile-main">' +
+          '<b>' +
+          esc(p.name || p.host || '未命名配置') +
+          '</b>' +
+          '<span>' +
+          esc(p.model || '未选模型') +
+          (p.hasKey ? '' : ' · 无 Key') +
+          '</span>' +
+          '</span>' +
+          (on ? '<span class="auto-profile-tag">使用中</span>' : '') +
+          '</button>'
+        );
+      })
+      .join('');
+  }
+
+  /** 把某套配置读进表单；id 为空表示「新建」 */
+  function editProfile(id) {
+    const p = state.profiles.find((x) => x.id === id) || null;
+    state.editingId = p ? p.id : '';
+
+    $('pfName').value = p ? p.name : '';
+    $('pfBaseUrl').value = p ? p.baseUrl : '';
+    $('pfKey').value = '';
+    $('pfKey').placeholder = p && p.hasKey ? p.apiKeyMasked + '（留空则不修改）' : 'sk-...';
+    $('pfKeyHint').textContent = !p ? '本地模型可留空' : p.hasKey ? '已存 ' + p.apiKeyMasked : '这套还没有 Key';
+    $('pfModel').value = p ? p.model : '';
+
+    state.pfModels = [];
+    $('pfModelList').innerHTML = '';
+    $('pfModel').style.display = '';
+    pfPicker([]);
+
+    $('apiDeleteBtn').style.display = p ? '' : 'none';
+    $('apiFormTitle').textContent = p ? '编辑这套配置' : '新建一套';
+    $('apiSaveProfileBtn').textContent = p ? '保存并使用' : '保存并启用';
+    renderProfiles();
+  }
+
+  /* 模型下拉（面板内） */
+
+  function pfPicker(list) {
+    state.pfModels = list;
+    const wrap = $('pfPickerWrap');
+    const sel = $('pfModelSelect');
+    const input = $('pfModel');
+
+    if (!list.length) {
+      wrap.style.display = 'none';
+      input.style.display = '';
+      $('pfManualBtn').style.display = 'none';
+      $('pfModelCount').textContent = '';
+      sel.innerHTML = '';
+      return;
+    }
+
+    const cur = input.value.trim();
+    const opts = list.slice();
+    if (cur && opts.indexOf(cur) === -1) opts.unshift(cur);
+
+    sel.innerHTML =
+      (cur ? '' : '<option value="">选择模型（共 ' + opts.length + ' 个）</option>') +
+      opts.map((m) => '<option value="' + esc(m) + '">' + esc(m) + '</option>').join('') +
+      '<option value="' + MODEL_SENTINEL + '">手动填写…</option>';
+    sel.value = cur || '';
+
+    wrap.style.display = '';
+    input.style.display = 'none';
+    $('pfManualBtn').style.display = 'none';
+    $('pfModelCount').textContent = '共 ' + list.length + ' 个';
+  }
+
+  function pfUseManual() {
+    $('pfPickerWrap').style.display = 'none';
+    $('pfModel').style.display = '';
+    $('pfModelCount').textContent = '';
+    if (state.pfModels.length) {
+      $('pfManualBtn').textContent = '改用下拉选择';
+      $('pfManualBtn').style.display = '';
+    } else {
+      $('pfManualBtn').style.display = 'none';
+    }
+    $('pfModel').focus({ preventScroll: true });
+  }
+
+  async function pfFetchModels() {
+    const btn = $('pfModelsBtn');
+    const baseUrl = $('pfBaseUrl').value.trim();
+    if (!baseUrl) {
+      $('pfBaseUrl').focus();
+      toast('先填 API 地址');
+      return;
+    }
     btn.disabled = true;
     btn.textContent = '获取中…';
-    const keyTyped = $('apiKey').value.trim();
     try {
       const r = await api('/api/auto/models', {
         method: 'POST',
-        body: { baseUrl: $('baseUrl').value.trim(), apiKey: keyTyped },
+        body: {
+          baseUrl,
+          apiKey: $('pfKey').value.trim(),
+          profileId: state.editingId || undefined,
+        },
       });
       const list = r.models || [];
       if (!list.length) {
         toast('接口没有返回模型列表，可以直接手填模型名');
         return;
       }
-      const dl = $('modelList');
-      dl.innerHTML = list.map((m) => '<option value="' + esc(m) + '"></option>').join('');
-      if (!$('model').value) {
-        const prefer = list.find((m) => /gpt-4o|gpt-4\.1|claude|qwen-vl|glm-4v|doubao|deepseek-chat/i.test(m)) || list[0];
-        $('model').value = prefer;
+      $('pfModelList').innerHTML = list.map((m) => '<option value="' + esc(m) + '"></option>').join('');
+      if (!$('pfModel').value) {
+        $('pfModel').value =
+          list.find((m) => /gpt-4o|gpt-4\.1|claude|qwen-vl|glm-4v|doubao|deepseek/i.test(m)) || list[0];
       }
-      toast('拿到 ' + list.length + ' 个模型');
+      pfPicker(list);
+      toast('拿到 ' + list.length + ' 个模型，选一个');
     } catch (e) {
       toast(e.message);
     } finally {
@@ -127,9 +305,76 @@
     }
   }
 
+  /* 面板动作 */
+
+  async function saveProfileFromSheet() {
+    const body = {
+      name: $('pfName').value.trim(),
+      baseUrl: $('pfBaseUrl').value.trim(),
+      apiKey: $('pfKey').value.trim(),
+      model: $('pfModel').value.trim(),
+    };
+    if (state.editingId) body.id = state.editingId;
+
+    if (!body.baseUrl) {
+      $('pfBaseUrl').focus();
+      toast('请填写 API 地址');
+      return;
+    }
+    if (!body.model) {
+      const pickerOpen = $('pfPickerWrap').style.display !== 'none';
+      (pickerOpen ? $('pfModelSelect') : $('pfModel')).focus();
+      toast('先选一个模型，或点「获取模型」拉列表');
+      return;
+    }
+
+    const btn = $('apiSaveProfileBtn');
+    btn.disabled = true;
+    btn.textContent = '保存中…';
+    try {
+      const r = await api('/api/auto/profile/save', { method: 'POST', body });
+      renderApiBar(r.config);
+      closeSheet();
+      toast('已切换到「' + (r.config.activeName || '新配置') + '」');
+    } catch (e) {
+      toast(e.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = state.editingId ? '保存并使用' : '保存并启用';
+    }
+  }
+
+  async function activateProfile(id) {
+    try {
+      const r = await api('/api/auto/profile/activate', { method: 'POST', body: { id } });
+      renderApiBar(r.config);
+      editProfile(id);
+      toast('已切换到「' + (r.config.activeName || '这套配置') + '」');
+    } catch (e) {
+      toast(e.message);
+    }
+  }
+
+  async function deleteProfileFromSheet() {
+    if (!state.editingId) return;
+    const p = state.profiles.find((x) => x.id === state.editingId);
+    const label = (p && (p.name || p.host)) || '这套配置';
+    if (!confirm('删除「' + label + '」？只删本地保存的地址和 Key，不影响账号。')) return;
+    try {
+      const r = await api('/api/auto/profile/delete', { method: 'POST', body: { id: state.editingId } });
+      renderApiBar(r.config);
+      state.pfModels = [];
+      editProfile(r.config.activeId || '');
+      toast('已删除');
+    } catch (e) {
+      toast(e.message);
+    }
+  }
+
   /* ---------------- 预览 ---------------- */
 
   async function preview() {
+    if (!ensureApi()) return;
     const btn = $('previewBtn');
     btn.disabled = true;
     btn.textContent = '生成中…';
@@ -138,19 +383,31 @@
       const r = await api('/api/auto/preview', { method: 'POST', body: {} });
       $('previewBox').style.display = '';
       $('previewText').textContent = r.comment || '（没有生成出内容）';
-      $('previewText').dataset.meta = (r.title || '') + ' · 参考图片 ' + (r.images || 0) + ' 张';
+      $('previewMeta').textContent =
+        (r.title ? '《' + r.title + '》 · ' : '') + '参考图片 ' + (r.images || 0) + ' 张';
+      $('previewBox').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
       toast('生成完成');
     } catch (e) {
       toast(e.message);
     } finally {
       btn.disabled = false;
-      btn.textContent = '先看一条生成效果（不发送）';
+      btn.textContent = '试生成一条（不发送）';
     }
   }
 
   /* ---------------- 启停 ---------------- */
 
+  /** 没有可用的 API 配置时，直接弹出面板，而不是等服务端报错 */
+  function ensureApi() {
+    const p = activeProfile();
+    if (p && p.model) return true;
+    openSheet();
+    toast(p ? '这套配置还没选模型，补上再开始' : '先添加一套 API 配置');
+    return false;
+  }
+
   async function start() {
+    if (!ensureApi()) return;
     const btn = $('startBtn');
     btn.disabled = true;
     btn.textContent = '启动中…';
@@ -193,6 +450,16 @@
   }
 
   /* ---------------- 状态轮询 ---------------- */
+
+  /** 已运行时长，给状态副标题用 */
+  function elapsedText(startedAt) {
+    if (!startedAt) return '';
+    const sec = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
+    if (sec < 60) return '本轮已运行 ' + sec + ' 秒';
+    const min = Math.floor(sec / 60);
+    if (min < 60) return '本轮已运行 ' + min + ' 分钟';
+    return '本轮已运行 ' + Math.floor(min / 60) + ' 小时 ' + (min % 60) + ' 分';
+  }
 
   function fmtTime(ts) {
     const d = new Date(ts);
@@ -237,25 +504,44 @@
     const led = $('led');
     led.classList.toggle('on', state.running);
     led.classList.toggle('dry', state.running && $('dryRun').checked);
+    $('dryBadge').style.display = $('dryRun').checked ? '' : 'none';
 
     let text = '未运行';
+    let sub = '';
     if (state.running) {
       const st = (s.current && s.current.stage) || 'starting';
       const map = {
-        starting: '启动中…',
-        reading: '正在读内容…',
-        thinking: 'AI 正在想评论…',
-        writing: '正在发送…',
+        starting: '启动中',
+        reading: '正在读内容',
+        thinking: 'AI 正在写评论',
+        writing: '正在发送',
         cooling: '冷却中',
       };
-      text = '运行中 · ' + (map[st] || st);
-      if (s.reason) text = '运行中 · ' + s.reason;
+      text = map[st] || st;
+      sub = s.reason || elapsedText(s.startedAt);
     } else if (s.reason) {
-      text = s.reason;
+      text = '已停止';
+      sub = s.reason;
     } else if (s.endedAt) {
       text = '已结束';
+      sub = '本轮共发送 ' + ((s.stats && s.stats.sent) || 0) + ' 条';
+    } else {
+      sub = state.loggedIn ? '配置好模型后，点下面的按钮开始' : '登录后即可开始';
     }
     $('stateText').textContent = text;
+    $('stateSub').textContent = sub;
+
+    if (state.running) {
+      setSaveTip(
+        '运行中 · ' + text + ' · 已发送 ' + ((s.stats && s.stats.sent) || 0) + ' 条',
+        false,
+        true
+      );
+    } else if (state.dirty) {
+      setSaveTip('有未保存的改动', true, false);
+    } else if ($('saveTip').classList.contains('live')) {
+      setSaveTip(state.savedText, false, false);
+    }
 
     $('startBtn').style.display = state.running ? 'none' : '';
     $('stopBtn').style.display = state.running ? '' : 'none';
@@ -311,7 +597,6 @@
   /* ---------------- 事件绑定 ---------------- */
 
   $('saveBtn').addEventListener('click', () => save(false));
-  $('modelsBtn').addEventListener('click', fetchModels);
   $('previewBtn').addEventListener('click', preview);
   $('startBtn').addEventListener('click', start);
   $('stopBtn').addEventListener('click', stop);
@@ -321,29 +606,78 @@
     state.lastLogKey = '';
   });
 
+  /* API 面板 */
+  $('apiOpenBtn').addEventListener('click', openSheet);
+  $('apiSheetClose').addEventListener('click', closeSheet);
+  $('apiCancelBtn').addEventListener('click', closeSheet);
+  $('apiSheetMask').addEventListener('click', (e) => {
+    if (e.target === $('apiSheetMask')) closeSheet();
+  });
+  $('apiNewBtn').addEventListener('click', () => {
+    editProfile('');
+    $('pfName').focus({ preventScroll: true });
+  });
+  $('apiSaveProfileBtn').addEventListener('click', saveProfileFromSheet);
+  $('apiDeleteBtn').addEventListener('click', deleteProfileFromSheet);
+  $('pfModelsBtn').addEventListener('click', pfFetchModels);
+  $('apiProfiles').addEventListener('click', (e) => {
+    const b = e.target.closest('.auto-profile');
+    if (!b) return;
+    const id = b.dataset.id;
+    if (id === state.activeId) editProfile(id);
+    else activateProfile(id);
+  });
+
+  $('pfPresets').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-url]');
+    if (!b) return;
+    $('pfBaseUrl').value = b.dataset.url;
+    $('pfModelList').innerHTML = '';
+    $('pfModel').value = '';
+    pfPicker([]);
+  });
+
+  $('pfModelSelect').addEventListener('change', () => {
+    const sel = $('pfModelSelect');
+    if (sel.value === MODEL_SENTINEL) {
+      pfUseManual();
+      return;
+    }
+    $('pfModel').value = sel.value;
+  });
+  $('pfManualBtn').addEventListener('click', () => {
+    pfPicker(state.pfModels);
+    $('pfModelSelect').focus({ preventScroll: true });
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !$('apiSheetMask').hidden) closeSheet();
+  });
+
+  /* 任何改动都提示「未保存」，避免改完忘了存 */
+  $('cfgRoot').addEventListener('input', markDirty);
+  $('cfgRoot').addEventListener('change', markDirty);
+
   $('temperature').addEventListener('input', () => {
     $('tempVal').textContent = Number($('temperature').value).toFixed(2);
   });
 
-  $('presets').addEventListener('click', (e) => {
-    const b = e.target.closest('button[data-url]');
-    if (!b) return;
-    $('baseUrl').value = b.dataset.url;
-    $('modelList').innerHTML = '';
-    toast('已填入地址，记得保存');
-  });
+  $('persona').addEventListener('input', (e) => autoGrow(e.target));
+  $('style').addEventListener('input', (e) => autoGrow(e.target));
 
   /* ---------------- 启动 ---------------- */
 
   (async function init() {
     await loadConfig();
+    autoGrow($('persona'));
+    autoGrow($('style'));
     try {
       const me = await api('/api/auth/me');
       state.loggedIn = Boolean(me.loggedIn);
       if (!state.loggedIn) {
         $('loginTip').style.display = '';
         $('startBtn').disabled = true;
-        $('startBtn').textContent = '请先登录';
+        $('startBtn').textContent = '登录后才能开始';
       }
     } catch (_) {}
 

@@ -18,10 +18,9 @@ const path = require('path');
 
 const lynk = require('./lynk-client');
 const ai = require('./ai');
-const cfg = require('./config');
 const explore = require('./routes/explore');
 
-const DATA_DIR = cfg.DATA_DIR;
+const DATA_DIR = path.join(__dirname, '..', 'data');
 const STATE_FILE = path.join(DATA_DIR, 'auto-state.json');
 const LOG_LIMIT = 200;
 

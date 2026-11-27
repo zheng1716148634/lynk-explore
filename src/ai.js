@@ -14,9 +14,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const cfg = require('./config');
 
-const DATA_DIR = cfg.DATA_DIR;
+const DATA_DIR = path.join(__dirname, '..', 'data');
 const CONFIG_FILE = path.join(DATA_DIR, 'ai-config.json');
 
 const DEFAULTS = {
@@ -63,10 +62,126 @@ function readRaw() {
   }
 }
 
-/** 合并默认值后的完整配置 */
-function getConfig() {
+/* ------------------------------------------------------------------ */
+/* 多套 API 配置                                                        */
+/*                                                                     */
+/* 存储结构：                                                           */
+/* { activeId, profiles: [{ id, name, baseUrl, apiKey, model }],        */
+/*   ...其余创作/运行参数（全局共用） }                                  */
+/* 旧的单套配置（baseUrl/apiKey/model 在顶层）会在首次读取时自动迁移。   */
+/* ------------------------------------------------------------------ */
+
+/** 设置项（除 API 三件套外的全局参数） */
+const SETTING_KEYS = Object.keys(DEFAULTS).filter(
+  (k) => k !== 'baseUrl' && k !== 'apiKey' && k !== 'model'
+);
+
+function newProfileId() {
+  return 'p_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+}
+
+function hostOf(url) {
+  try {
+    return new URL(normalizeBaseUrl(url)).hostname.replace(/^www\./i, '');
+  } catch (_) {
+    return 'API';
+  }
+}
+
+function cleanName(s, fallback) {
+  const t = String(s || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+  return t || fallback || '未命名配置';
+}
+
+function normalizeProfile(p) {
+  const o = p && typeof p === 'object' ? p : {};
+  const baseUrl = normalizeBaseUrl(o.baseUrl);
+  const host = hostOf(baseUrl);
+  const model = String(o.model || '').trim();
+  let name = cleanName(o.name, host);
+  // 早期自动生成的名字是「域名 · 模型」，和下面一行模型重复，收成域名
+  if (name === host + ' · ' + model) name = host;
+  return {
+    id: /^p_[a-z0-9]{4,}$/i.test(String(o.id || '')) ? String(o.id) : newProfileId(),
+    name,
+    baseUrl,
+    apiKey: String(o.apiKey || '').trim(),
+    model,
+    updatedAt: Number(o.updatedAt) || Date.now(),
+  };
+}
+
+/** 读取并规整整份配置（必要时把旧格式迁移过来） */
+function readState() {
   const raw = readRaw();
-  const cfg = Object.assign({}, DEFAULTS, raw);
+  let profiles = Array.isArray(raw.profiles) ? raw.profiles.map(normalizeProfile) : [];
+  let migrated = false;
+
+  if (!profiles.length && (raw.baseUrl || raw.apiKey || raw.model)) {
+    const p = normalizeProfile({
+      name: '',
+      baseUrl: raw.baseUrl,
+      apiKey: raw.apiKey,
+      model: raw.model,
+    });
+    p.name = cleanName('', hostOf(p.baseUrl));
+    profiles = [p];
+    migrated = true;
+  }
+
+  const st = Object.assign({}, raw, { profiles });
+  const has = profiles.some((p) => p.id === raw.activeId);
+  st.activeId = has ? raw.activeId : profiles[0] ? profiles[0].id : '';
+  if (migrated) {
+    delete st.baseUrl;
+    delete st.apiKey;
+    delete st.model;
+    persistState(st);
+  }
+  return st;
+}
+
+function persistState(st) {
+  ensureDir();
+  const out = Object.assign({}, st);
+  // API 三件套只存在 profile 里，顶层不再冗余保存
+  delete out.baseUrl;
+  delete out.apiKey;
+  delete out.model;
+  delete out.apiKeyMasked;
+  delete out.hasKey;
+  fs.writeFileSync(CONFIG_FILE, JSON.stringify(out, null, 2), 'utf8');
+}
+
+function activeProfile(st) {
+  return st.profiles.find((p) => p.id === st.activeId) || st.profiles[0] || null;
+}
+
+function profileView(p) {
+  return {
+    id: p.id,
+    name: p.name,
+    baseUrl: p.baseUrl,
+    host: hostOf(p.baseUrl),
+    model: p.model,
+    hasKey: Boolean(p.apiKey),
+    apiKeyMasked: maskKey(p.apiKey),
+    updatedAt: p.updatedAt,
+  };
+}
+
+/** 合并默认值后的完整配置（API 三件套取自当前生效的那套） */
+function getConfig() {
+  const st = readState();
+  const active = activeProfile(st);
+  const cfg = Object.assign({}, DEFAULTS, st);
+  delete cfg.profiles;
+  delete cfg.activeId;
+  if (active) {
+    cfg.baseUrl = active.baseUrl;
+    cfg.apiKey = active.apiKey;
+    cfg.model = active.model;
+  }
   for (const k of ['temperature']) cfg[k] = clamp(Number(cfg[k]), 0, 2, DEFAULTS[k]);
   for (const k of ['minLen', 'maxLen', 'maxPerRun', 'visionImages']) {
     cfg[k] = Math.max(0, Math.round(Number(cfg[k]) || DEFAULTS[k]));
@@ -104,45 +219,131 @@ function maskKey(key) {
   return k.slice(0, 4) + '****' + k.slice(-4);
 }
 
-/** 给前端看的配置（不含明文 key） */
+/** 给前端看的配置（不含明文 key，附带全部 API 存档） */
 function publicConfig() {
+  const st = readState();
   const c = getConfig();
-  return Object.assign({}, c, {
-    apiKey: '',
-    apiKeyMasked: maskKey(c.apiKey),
-    hasKey: Boolean(c.apiKey),
-  });
+  const active = activeProfile(st);
+  const out = {};
+  for (const k of SETTING_KEYS) out[k] = c[k];
+  out.baseUrl = c.baseUrl;
+  out.model = c.model;
+  out.apiKey = '';
+  out.apiKeyMasked = maskKey(c.apiKey);
+  out.hasKey = Boolean(c.apiKey);
+  out.activeId = st.activeId;
+  out.activeName = active ? active.name : '';
+  out.profiles = st.profiles.map(profileView);
+  return out;
+}
+
+function badConfig(message, code) {
+  const e = new Error(message);
+  e.code = code;
+  return e;
+}
+
+function assertBaseUrl(url) {
+  if (!/^https?:\/\//i.test(url)) {
+    throw badConfig('API 地址需要以 http(s):// 开头', 'ai.baseUrl');
+  }
 }
 
 /**
- * 保存配置
- * 传入 apiKey 为空字符串时保留原 key（前端不回显明文）
+ * 保存配置（创作风格 / 运行策略等全局项）
+ * 兼容旧调用：patch 里带 baseUrl/apiKey/model 时，同步写进当前这套 API 配置
  */
 function saveConfig(patch) {
+  const st = readState();
   const cur = getConfig();
   const next = Object.assign({}, cur, patch || {});
+  delete next.profiles;
+  delete next.activeId;
   delete next.apiKeyMasked;
   delete next.hasKey;
 
   next.baseUrl = normalizeBaseUrl(next.baseUrl);
-  if (!/^https?:\/\//i.test(next.baseUrl)) {
-    const e = new Error('API 地址需要以 http(s):// 开头');
-    e.code = 'ai.baseUrl';
-    throw e;
-  }
+  assertBaseUrl(next.baseUrl);
+
   if (typeof patch.apiKey === 'string') {
     const k = patch.apiKey.trim();
     if (k && !/^\*+$/.test(k) && k.indexOf('****') === -1) next.apiKey = k;
     else next.apiKey = cur.apiKey;
   }
-  if (!next.model) {
-    const e = new Error('请先选择或填写模型');
-    e.code = 'ai.model';
-    throw e;
+
+  for (const k of SETTING_KEYS) st[k] = next[k];
+
+  let active = activeProfile(st);
+  if (active) {
+    active.baseUrl = next.baseUrl;
+    active.apiKey = next.apiKey;
+    active.model = String(next.model || '').trim();
+    active.updatedAt = Date.now();
+  } else {
+    const p = normalizeProfile({ name: '', baseUrl: next.baseUrl, apiKey: next.apiKey, model: next.model });
+    st.profiles.push(p);
+    st.activeId = p.id;
   }
 
-  ensureDir();
-  fs.writeFileSync(CONFIG_FILE, JSON.stringify(next, null, 2), 'utf8');
+  persistState(st);
+  return publicConfig();
+}
+
+/**
+ * 新增或更新一套 API 配置
+ * @param {{id?:string,name?:string,baseUrl?:string,apiKey?:string,model?:string,activate?:boolean}} input
+ */
+function saveProfile(input) {
+  const b = input || {};
+  const st = readState();
+
+  const baseUrl = normalizeBaseUrl(b.baseUrl);
+  if (!baseUrl) throw badConfig('请填写 API 地址', 'ai.baseUrl');
+  assertBaseUrl(baseUrl);
+
+  const model = String(b.model || '').trim();
+  if (!model) throw badConfig('请先获取或填写模型', 'ai.model');
+
+  let p = b.id ? st.profiles.find((x) => x.id === b.id) : null;
+  const keyIn = typeof b.apiKey === 'string' ? b.apiKey.trim() : '';
+
+  if (p) {
+    p.baseUrl = baseUrl;
+    p.model = model;
+    p.name = cleanName(b.name, p.name || hostOf(baseUrl));
+    if (keyIn && !/^\*+$/.test(keyIn) && keyIn.indexOf('****') === -1) p.apiKey = keyIn;
+    p.updatedAt = Date.now();
+  } else {
+    p = normalizeProfile({ name: b.name, baseUrl, model, apiKey: keyIn });
+    st.profiles.push(p);
+  }
+
+  if (b.activate !== false || !st.activeId) st.activeId = p.id;
+  persistState(st);
+  return publicConfig();
+}
+
+/** 切换到某一套配置 */
+function activateProfile(id) {
+  const st = readState();
+  const want = String(id || '');
+  if (!st.profiles.some((p) => p.id === want)) {
+    throw badConfig('没有找到这套配置，可能已被删除', 'ai.profile');
+  }
+  st.activeId = want;
+  persistState(st);
+  return publicConfig();
+}
+
+/** 删除一套配置；删掉的是当前在用的，就顺位切到第一套 */
+function deleteProfile(id) {
+  const st = readState();
+  const want = String(id || '');
+  const idx = st.profiles.findIndex((p) => p.id === want);
+  if (idx === -1) throw badConfig('没有找到这套配置', 'ai.profile');
+  st.profiles.splice(idx, 1);
+  if (st.activeId === want) st.activeId = st.profiles[0] ? st.profiles[0].id : '';
+  persistState(st);
   return publicConfig();
 }
 
@@ -209,8 +410,16 @@ function mapApiError(status, msg) {
 /** 拉取可用模型列表 */
 async function listModels(override) {
   const cfg = getConfig();
-  const baseUrl = normalizeBaseUrl((override && override.baseUrl) || cfg.baseUrl);
-  const apiKey = ((override && override.apiKey) || cfg.apiKey || '').trim();
+  const o = override || {};
+  const baseUrl = normalizeBaseUrl(o.baseUrl || cfg.baseUrl);
+
+  // 前端不回显明文 key：留空时先找正在编辑的那套，再退回当前生效的那套
+  let stored = '';
+  if (o.profileId) {
+    const p = readState().profiles.find((x) => x.id === o.profileId);
+    if (p) stored = p.apiKey;
+  }
+  const apiKey = String(o.apiKey || stored || cfg.apiKey || '').trim();
   if (!apiKey) {
     const e = new Error('请先填写 API Key');
     e.code = 'ai.noKey';
@@ -335,6 +544,9 @@ module.exports = {
   getConfig,
   publicConfig,
   saveConfig,
+  saveProfile,
+  activateProfile,
+  deleteProfile,
   listModels,
   chat,
   imageToDataUrl,

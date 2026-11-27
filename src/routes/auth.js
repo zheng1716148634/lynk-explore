@@ -242,11 +242,7 @@ async function me(ctx) {
   let user = ctx.session.user;
   if (!user || !user.id) {
     user = await fetchSelf(ctx.session.token);
-    if (user) {
-      const next = sessions.update(ctx.session.sid, { user });
-      // Serverless 下会话在 cookie 里，用户信息补全后需要刷新 cookie
-      if (next && next.sid !== ctx.session.sid) ctx.setSessionCookie(next.sid);
-    }
+    if (user) sessions.update(ctx.session.sid, { user });
   }
   return { ok: true, user: publicUser(user), loggedIn: Boolean(user && user.id) };
 }

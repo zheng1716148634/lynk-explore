@@ -21,16 +21,50 @@ async function saveConfig(ctx) {
   }
 }
 
-/** POST /api/auto/models  { baseUrl?, apiKey? } */
+/** POST /api/auto/models  { baseUrl?, apiKey?, profileId? } */
 async function models(ctx) {
   try {
+    const b = ctx.body || {};
     const list = await ai.listModels({
-      baseUrl: ctx.body && ctx.body.baseUrl,
-      apiKey: ctx.body && ctx.body.apiKey,
+      baseUrl: b.baseUrl,
+      apiKey: b.apiKey,
+      profileId: b.profileId,
     });
     return { ok: true, models: list };
   } catch (e) {
     return { ok: false, message: e.message, code: e.code || 'ai.models' };
+  }
+}
+
+/* ------------------------ 多套 API 配置存档 ------------------------ */
+
+/** POST /api/auto/profile/save  { id?, name?, baseUrl, apiKey?, model } */
+async function saveProfile(ctx) {
+  try {
+    const cfg = ai.saveProfile(ctx.body || {});
+    return { ok: true, config: cfg, message: '配置已保存' };
+  } catch (e) {
+    return { ok: false, message: e.message, code: e.code || 'ai.profile' };
+  }
+}
+
+/** POST /api/auto/profile/activate  { id } */
+async function activateProfile(ctx) {
+  try {
+    const cfg = ai.activateProfile(ctx.body && ctx.body.id);
+    return { ok: true, config: cfg, message: '已切换' };
+  } catch (e) {
+    return { ok: false, message: e.message, code: e.code || 'ai.profile' };
+  }
+}
+
+/** POST /api/auto/profile/delete  { id } */
+async function deleteProfile(ctx) {
+  try {
+    const cfg = ai.deleteProfile(ctx.body && ctx.body.id);
+    return { ok: true, config: cfg, message: '已删除' };
+  } catch (e) {
+    return { ok: false, message: e.message, code: e.code || 'ai.profile' };
   }
 }
 
@@ -82,4 +116,16 @@ async function preview(ctx) {
   }
 }
 
-module.exports = { getConfig, saveConfig, models, start, stop, status, reset, preview };
+module.exports = {
+  getConfig,
+  saveConfig,
+  models,
+  saveProfile,
+  activateProfile,
+  deleteProfile,
+  start,
+  stop,
+  status,
+  reset,
+  preview,
+};

@@ -44,7 +44,7 @@
       '<div class="article-author">' +
       (a.avatarUrl
         ? '<img class="avatar" src="' + esc(img(a.avatarUrl)) + '" alt="" />'
-        : '<span class="avatar"></span>') +
+        : '<span class="avatar avatar-txt">' + esc((a.author || '·').slice(0, 1)) + '</span>') +
       '<div class="who"><b>' + esc(a.author) + '</b>' +
       '<span>' + esc(relTime(a.publishTime)) + ' · ' + (a.readCount || 0) + ' 次阅读' +
       (a.officialIdentify ? ' · 官方账号' : identify ? ' · ' + esc(identify) : '') +
@@ -125,7 +125,7 @@
       '<div class="comment" data-id="' + esc(c.commentId) + '" data-name="' + esc(c.creatorName) +
       '" data-created="' + esc(c.createdOn) + '" data-logical="' + esc(c.logicalParentId) + '">' +
       (c.avatarUrl ? '<img class="avatar" src="' + esc(img(c.avatarUrl)) + '" alt="" loading="lazy" />'
-        : '<span class="avatar"></span>') +
+        : '<span class="avatar avatar-txt">' + esc((c.creatorName || '·').slice(0, 1)) + '</span>') +
       '<div class="comment-main">' +
       '<div class="comment-top"><span class="comment-name">' + esc(c.creatorName) + '</span>' + badge + '</div>' +
       '<div class="comment-text">' + replyTo + esc(c.content) + '</div>' +
@@ -326,7 +326,7 @@
       await loadComments(true);
     } catch (err) {
       articleRoot.innerHTML =
-        '<div class="error-box">内容加载失败<br><span style="font-size:12px;color:#a9adb4">' +
+        '<div class="error-box">内容加载失败<br><span class="hint">' +
         esc(err.message) + '</span></div>';
     }
   })();

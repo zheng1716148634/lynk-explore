@@ -8,6 +8,8 @@
 - 详情页：`/article?id=<内容id>`（正文 + 评论 + 发评论 / 回复 / 删除 / 点赞）
 - 自动评论：`/auto`（配置任意 OpenAI 兼容模型，逐篇读内容→生成评论→自动发送）
 
+界面默认**夜间黑**，每个页面右上角都能一键切到**日间**，选择记在本机，刷新/换页面都保持。
+
 功能与接口的完整梳理见 [`docs/01-功能与接口清单.md`](docs/01-功能与接口清单.md)。
 
 ## 快速开始
@@ -21,35 +23,6 @@ npm start            # 默认 http://localhost:5180
 需要 Node.js ≥ 18（内置 fetch）。`npm install` 可以省略，省略后除「官方登录窗口」外的功能都正常。
 
 打开 <http://localhost:5180> 会自动判断登录态：未登录进 `/login`，已登录进 `/list`。
-
-## 部署到 Vercel
-
-项目已改成「单个 Serverless 函数 + 全路由重写」的形式，无需构建命令：
-
-- 入口：[`api/index.js`](api/index.js) 直接复用 `src/server.js` 导出的 `handler`
-- 配置：[`vercel.json`](vercel.json) 把 `/(.*)` 全部重写到该函数，并声明 `public/**` 需要打进函数包
-- 本地：`npm start` 仍然直接监听端口，行为不变
-
-上线步骤（任选其一）：
-
-```bash
-# 方式一：CLI
-npm i -g vercel
-vercel          # 按提示登录、关联项目，直接部署
-vercel --prod   # 发布到生产环境
-```
-
-方式二：把仓库推到 GitHub，在 Vercel 控制台 Import 该仓库，Framework Preset 选 **Other**，
-Build Command / Output Directory 留空，直接 Deploy 即可。
-
-Serverless 环境下的差异（代码已自动处理）：
-
-| 项 | 处理方式 |
-|---|---|
-| 文件系统只读 | 运行时数据目录自动切到 `/tmp`（可用 `LYNK_DATA_DIR` 覆盖），不再写项目内 `data/` |
-| 多实例、无共享磁盘 | 登录态改为编码在 HttpOnly cookie 里，任意实例都能还原；签名密钥可用 `LYNK_SESSION_SECRET` 覆盖 |
-| 浏览器辅助登录 | Vercel 上无法打开本地浏览器窗口，会提示改用短信验证码或粘贴 accessToken |
-| 自动评论 `/auto` | 后台长循环不适合 Serverless（函数返回后实例可能被冻结），建议仅本地使用 |
 
 ## 登录怎么走
 
@@ -94,14 +67,37 @@ Serverless 环境下的差异（代码已自动处理）：
 
 | 项 | 说明 |
 |---|---|
-| API 地址 | 任意 OpenAI 兼容接口，点预设可一键填入：OpenAI / DeepSeek / 通义千问 / 智谱 / Ollama |
-| API Key | 存在本机 `data/ai-config.json`，前端只回显 `sk-****abcd`，不会回传明文 |
-| 模型 | 点「获取模型」调用 `GET {base}/models` 自动列出，也可以手填 |
-| 温度 / 字数 | 温度控制发挥，字数控制评论长度（默认 15~70 字） |
+| API 地址 / Key / 模型 | 在悬浮的「API 配置」面板里填，可保存多套随时切换（见下） |
+| 随机度 / 字数 | 随机度控制发挥，字数控制评论长度（默认 55~80 字） |
 | 人设 / 风格 | 直接改 prompt：它是谁、怎么写；内置了「抓具体细节、口语化、不吹捧、不提问、不带话题标签」 |
 | 看图 | 打开后把正文图片（最多 3 张，走 OSS 缩略图）作为 `image_url` 发给视觉模型 |
 | 间隔 / 上限 | 默认 25~75 秒一条、每轮最多 10 条 |
 | 试运行 | 只生成不发送，先在日志里看效果 |
+
+### 多套 API 配置
+
+API 地址、Key 和模型不常驻在页面上，收进一行摘要 + 一个悬浮面板：
+
+- **摘要条**：显示当前在用的配置名和模型，点整行打开面板；没配过时提示「还没有配置 API」
+- **面板**（底部弹出，可滚动）上半部分是「已保存的配置」列表，点一行就切换过去，当前那套标「使用中」；
+  下半部分是这套的名字、地址、Key、模型，可以就地改
+- **新建一套**：填完点「保存并启用」，不同中转站 / 官方接口各自留一份，切换不用重填 Key
+- **Key 只回显掩码**（`sk-i****02Cr`），留空保存即沿用旧 Key；「获取模型」会用这套自己存的 Key
+
+配置存在 `data/ai-config.json`：`profiles[]` 多套 API，`activeId` 指向当前生效的那套，
+其余创作 / 运行参数全局共用。旧的单套配置会在首次读取时自动迁移成一套。
+
+### 面板布局
+
+从上到下是一条「看一眼状态 → 调配置 → 走」的动线，不用来回找按钮：
+
+- **运行状态卡**：状态灯 + 当前阶段（读内容 / 写评论 / 发送 / 冷却）+ 已发送 / 失败 / 跳过三项计数；
+  正在跑时下面会显示这一篇的标题和已生成的评论
+- **当前 API**：一行摘要，点开是上面说的配置面板
+- **创作风格 → 运行策略** 两张卡：每个开关都带一行说明；随机度、字数、间隔、上限都在这里
+- **底部常驻操作条**：左「保存设置」、右「开始 / 停止」，上方一行小字平时显示保存结果，
+  改了任何字段会变成「有未保存的改动」，运行时会变成实时状态（`运行中 · AI 正在写评论 · 已发送 6 条`）
+- **运行日志**：时间列对齐，warn / error 分级着色
 
 ### 几个防翻车的设计
 
@@ -111,16 +107,34 @@ Serverless 环境下的差异（代码已自动处理）：
 - **风控即停**：遇到 `comment.dunshan.validate`、`user-not-login` 等直接停机并说明原因，不会硬发
 - **可随时停**：停止指令在 0.4 秒内生效（等待间隔也是可中断的）
 
-接口：`GET/POST /api/auto/config`、`POST /api/auto/models`、`POST /api/auto/preview`、
-`POST /api/auto/start|stop`、`GET /api/auto/status`、`POST /api/auto/reset`。
+接口：`GET/POST /api/auto/config`（创作与运行参数）、`POST /api/auto/profile/save|activate|delete`（多套 API）、
+`POST /api/auto/models`、`POST /api/auto/preview`、`POST /api/auto/start|stop`、`GET /api/auto/status`、`POST /api/auto/reset`。
+
+## 主题：夜间（默认）/ 日间
+
+品牌本身就是黑 + 红，所以默认走夜间：
+
+- **夜间**：`#0b0b0d` 底 + `#131417` 卡面，靠 1px 细描边分层，不用大阴影堆出来
+- **日间**：`#f1f2f6` 底 + 纯白卡面，细边 + 极淡投影
+
+切换入口在四个页面的右上角（登录页在品牌行右侧），点击后写入 `localStorage['lx-theme']`：
+`<head>` 里的 `theme.js` 是同步脚本，首帧之前就把 `data-theme` 打到 `<html>` 上，所以刷新不会白闪。
+
+改配色只动 `public/assets/style.css` 顶部的两个令牌块：
+
+| 令牌 | 夜间 | 日间 |
+|---|---|---|
+| `--bg` / `--surface` / `--surface-2` | `#0b0b0d` / `#131417` / `#1a1c21` | `#f1f2f6` / `#ffffff` / `#eff1f5` |
+| `--text` / `--text-2` / `--text-3` | 100% / 72% / 52% 白 | `#101114` / `#45494f` / `#6d727a` |
+| `--brand` / `--brand-ink` | `#e6002d` 填充、`#ff556b` 文字 | `#d4002a` / `#c30026` |
+
+`--brand` 只管填充，`--brand-ink` 只管文字——黑底上要用更亮的红才够对比，白底上则要更深。
+其余组件一律引用语义变量，不要再写死颜色，否则会出现「切到日间还有一块是黑的」。
 
 ## 目录结构
 
 ```
 lynk-explore/
-├─ api/
-│  └─ index.js            Vercel Serverless 入口（复用 src/server.js 的 handler）
-├─ vercel.json            全路由重写到 api/index.js + 打包 public/**
 ├─ src/
 │  ├─ config.js            网关地址、APPCODE、签名密钥、H5 固定头等常量
 │  ├─ lynk-client.js       阿里云网关 HMAC-SHA256 签名 + 统一请求
@@ -133,7 +147,8 @@ lynk-explore/
 │  ├─ routes/explore.js    栏目、信息流、详情、评论、点赞
 │  ├─ routes/auto.js       自动评论的配置、模型、预览、启停、状态
 │  └─ server.js            零依赖 HTTP 服务、静态资源、图片代理
-├─ public/                 三个页面 + 原生 CSS/JS（无构建步骤）
+├─ public/                 四个页面 + 原生 CSS/JS（无构建步骤）
+│  └─ assets/theme.js      主题初始化与切换（同步执行，防首屏闪白）
 ├─ docs/                   功能与接口清单
 └─ data/                   运行时生成的会话文件
 ```

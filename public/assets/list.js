@@ -22,8 +22,8 @@
         '<span>' + esc(u.displayName || '领克用户') + '</span>' +
         (u.avatarUrl
           ? '<img src="' + esc(img(u.avatarUrl)) + '" alt="" />'
-          : '<span class="avatar"></span>') +
-        '<button id="logoutBtn" style="font-size:12px;color:#8b8f96;margin-left:2px">退出</button>';
+          : '<span class="avatar avatar-txt">' + esc((u.displayName || '领').slice(0, 1)) + '</span>') +
+        '<button id="logoutBtn" class="feed-logout">退出</button>';
       document.getElementById('logoutBtn').addEventListener('click', async () => {
         await api('/api/auth/logout', { method: 'POST', body: {} });
         location.replace('/login');

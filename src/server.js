@@ -43,6 +43,9 @@ const routes = [
   ['GET', '/api/auto/config', autoRoutes.getConfig],
   ['POST', '/api/auto/config', autoRoutes.saveConfig],
   ['POST', '/api/auto/models', autoRoutes.models],
+  ['POST', '/api/auto/profile/save', autoRoutes.saveProfile],
+  ['POST', '/api/auto/profile/activate', autoRoutes.activateProfile],
+  ['POST', '/api/auto/profile/delete', autoRoutes.deleteProfile],
   ['POST', '/api/auto/preview', autoRoutes.preview],
   ['POST', '/api/auto/start', autoRoutes.start],
   ['POST', '/api/auto/stop', autoRoutes.stop],
@@ -188,7 +191,7 @@ function readBody(req) {
   });
 }
 
-async function handle(req, res) {
+const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
   const pathname = decodeURIComponent(u.pathname);
   const query = Object.fromEntries(u.searchParams.entries());
@@ -203,7 +206,7 @@ async function handle(req, res) {
     return sendJson(res, 200, {
       ok: true,
       uptime: Math.round((Date.now() - START_AT) / 1000),
-      browserLogin: Boolean(!cfg.IS_SERVERLESS && require('./browser-login').loadPlaywright()),
+      browserLogin: Boolean(require('./browser-login').loadPlaywright()),
     });
   }
 
@@ -269,18 +272,13 @@ async function handle(req, res) {
     return res.end('forbidden');
   }
   return sendFile(res, full);
-}
+});
 
-module.exports = { handler: handle };
-
-// 本地直接 `node src/server.js` 时才监听端口；Serverless 只导出 handle
-if (require.main === module) {
-  http.createServer(handle).listen(cfg.PORT, () => {
-    console.log('');
-    console.log('  领克·领地 复刻版已启动');
-    console.log('  本地地址： http://localhost:' + cfg.PORT);
-    console.log('  登录页：   http://localhost:' + cfg.PORT + '/login');
-    console.log('  列表页：   http://localhost:' + cfg.PORT + '/list');
-    console.log('');
-  });
-}
+server.listen(cfg.PORT, () => {
+  console.log('');
+  console.log('  领克·领地 复刻版已启动');
+  console.log('  本地地址： http://localhost:' + cfg.PORT);
+  console.log('  登录页：   http://localhost:' + cfg.PORT + '/login');
+  console.log('  列表页：   http://localhost:' + cfg.PORT + '/list');
+  console.log('');
+});

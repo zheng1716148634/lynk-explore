@@ -123,13 +123,6 @@ async function verifyToken(token) {
  * @returns {{ok:boolean, jobId?:string, message?:string}}
  */
 function start() {
-  if (cfg.IS_SERVERLESS) {
-    return {
-      ok: false,
-      message:
-        '当前部署在 Serverless（Vercel）环境，无法打开本地浏览器窗口。请使用短信验证码登录，或粘贴 accessToken。',
-    };
-  }
   const pw = loadPlaywright();
   if (!pw) {
     return {
