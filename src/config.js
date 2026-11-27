@@ -1,12 +1,24 @@
 'use strict';
 
+const os = require('os');
+const path = require('path');
+
 /**
  * 领克 App H5「领地 / 探索」模块复刻版 —— 服务端配置
  *
  * 这里的所有常量都是从线上页面 bundle 中还原出来的公开前端配置，
  * 用于按官方 App 的方式给网关请求签名。
  */
+
+// Serverless 环境（Vercel）只有 /tmp 可写，且实例之间不共享磁盘
+const IS_SERVERLESS = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+const DATA_DIR =
+  process.env.LYNK_DATA_DIR ||
+  (IS_SERVERLESS ? path.join(os.tmpdir(), 'lynk-explore') : path.join(__dirname, '..', 'data'));
+
 module.exports = {
+  IS_SERVERLESS,
+  DATA_DIR,
   // 网关（/app/** 业务接口）
   API_GW: 'https://app-api-gw-toc.lynkco.com',
   // H5 登录域（/auth/** 登录接口）

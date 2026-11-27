@@ -22,6 +22,35 @@ npm start            # 默认 http://localhost:5180
 
 打开 <http://localhost:5180> 会自动判断登录态：未登录进 `/login`，已登录进 `/list`。
 
+## 部署到 Vercel
+
+项目已改成「单个 Serverless 函数 + 全路由重写」的形式，无需构建命令：
+
+- 入口：[`api/index.js`](api/index.js) 直接复用 `src/server.js` 导出的 `handler`
+- 配置：[`vercel.json`](vercel.json) 把 `/(.*)` 全部重写到该函数，并声明 `public/**` 需要打进函数包
+- 本地：`npm start` 仍然直接监听端口，行为不变
+
+上线步骤（任选其一）：
+
+```bash
+# 方式一：CLI
+npm i -g vercel
+vercel          # 按提示登录、关联项目，直接部署
+vercel --prod   # 发布到生产环境
+```
+
+方式二：把仓库推到 GitHub，在 Vercel 控制台 Import 该仓库，Framework Preset 选 **Other**，
+Build Command / Output Directory 留空，直接 Deploy 即可。
+
+Serverless 环境下的差异（代码已自动处理）：
+
+| 项 | 处理方式 |
+|---|---|
+| 文件系统只读 | 运行时数据目录自动切到 `/tmp`（可用 `LYNK_DATA_DIR` 覆盖），不再写项目内 `data/` |
+| 多实例、无共享磁盘 | 登录态改为编码在 HttpOnly cookie 里，任意实例都能还原；签名密钥可用 `LYNK_SESSION_SECRET` 覆盖 |
+| 浏览器辅助登录 | Vercel 上无法打开本地浏览器窗口，会提示改用短信验证码或粘贴 accessToken |
+| 自动评论 `/auto` | 后台长循环不适合 Serverless（函数返回后实例可能被冻结），建议仅本地使用 |
+
 ## 登录怎么走
 
 官方发码 `sendSms` 和密码登录都要求人机验证，本地已把官方那套**极验 v4 滑块**接进来了，
@@ -89,6 +118,9 @@ npm start            # 默认 http://localhost:5180
 
 ```
 lynk-explore/
+├─ api/
+│  └─ index.js            Vercel Serverless 入口（复用 src/server.js 的 handler）
+├─ vercel.json            全路由重写到 api/index.js + 打包 public/**
 ├─ src/
 │  ├─ config.js            网关地址、APPCODE、签名密钥、H5 固定头等常量
 │  ├─ lynk-client.js       阿里云网关 HMAC-SHA256 签名 + 统一请求
