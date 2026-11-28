@@ -28,10 +28,21 @@ function mapCodeError(res) {
   return fail(message, { code });
 }
 
+/**
+ * 官方 /app/setUp/user/self/info 的有效性判断。
+ * 注意：官方接口已不再返回 id（实测 2026-11 起 id 恒为 null，但昵称/手机号等照常返回），
+ * 所以只要 code=success 且有昵称或手机号就视为有效；id 缺失由调用方用会话里已有的补齐。
+ */
+function selfInfoOk(res) {
+  const d = res && res.data;
+  if (!res || res.code !== 'success' || !d) return false;
+  return Boolean(d.id || d.displayName || d.nickName || d.mobile || d.name);
+}
+
 async function fetchSelf(token) {
   try {
     const res = await lynk.request({ path: '/app/setUp/user/self/info', token });
-    if (res && res.code === 'success' && res.data && res.data.id) return res.data;
+    if (selfInfoOk(res)) return res.data;
   } catch (_) {}
   return null;
 }
@@ -179,7 +190,9 @@ async function finishLogin(ctx, res) {
   const token = tokenDto.accessToken || tokenDto.token || '';
   if (!token) return fail('登录成功但未返回 token，无法继续');
 
-  const user = (await fetchSelf(token)) || userDto;
+  // 官方 self/info 已不再返回 id，所以与登录响应自带的 centerUserInfoDto 合并，保留 id
+  const selfInfo = await fetchSelf(token);
+  const user = selfInfo ? mergeUser(userDto, selfInfo) : userDto;
 
   const s = sessions.create({
     token,
@@ -236,19 +249,111 @@ async function tokenLogin(ctx) {
   return { ok: true, user: publicUser(user) };
 }
 
+/** 官方 self/info 可能不再带 id，刷新用户信息时保留会话里已有的 id */
+function mergeUser(prev, next) {
+  if (!next) return prev;
+  return Object.assign({}, next, {
+    id: (next && next.id) || (prev && prev.id) || null,
+  });
+}
+
 /** GET /api/auth/me */
 async function me(ctx) {
   if (!ctx.session) return { ok: true, user: null, loggedIn: false };
   let user = ctx.session.user;
   if (!user || !user.id) {
-    user = await fetchSelf(ctx.session.token);
-    if (user) {
+    const fresh = await fetchSelf(ctx.session.token);
+    if (fresh) {
+      user = mergeUser(user, fresh);
       const next = sessions.update(ctx.session.sid, { user });
       // Serverless 下会话在 cookie 里，用户信息补全后需要刷新 cookie
       if (next && next.sid !== ctx.session.sid) ctx.setSessionCookie(next.sid);
     }
   }
-  return { ok: true, user: publicUser(user), loggedIn: Boolean(user && user.id) };
+  return {
+    ok: true,
+    user: publicUser(user),
+    loggedIn: Boolean(user && (user.id || user.displayName || user.mobile)),
+  };
+}
+
+/* ---------- 登录态检测（GET /api/auth/session-status） ---------- */
+
+// 实时校验结果缓存：同一会话 60 秒内不重复打官方接口
+const TOKEN_CHECK_TTL = 60 * 1000;
+let tokenCheck = { sid: '', at: 0, valid: false, code: '', message: '' };
+
+/** 拿 token 实测官方接口，返回 { valid, code, message } */
+async function checkToken(token) {
+  try {
+    const res = await lynk.request({ path: '/app/setUp/user/self/info', token });
+    if (selfInfoOk(res)) {
+      return { valid: true, code: '', message: '' };
+    }
+    const code = (res && res.code) || '';
+    const rawMsg = (res && (res.message || res.msg)) || '';
+    return {
+      valid: false,
+      code,
+      // 官方经常把错误码原样放进 message，优先用本地映射的友好文案
+      message: LOGIN_CODE_MESSAGES[code] || rawMsg || 'token 校验未通过（' + (code || '未知错误') + '）',
+    };
+  } catch (e) {
+    return { valid: false, code: e.code || 'network', message: '检测失败：' + (e.message || '网络异常') };
+  }
+}
+
+function fmtRemaining(ms) {
+  if (ms <= 0) return '已过期';
+  const m = Math.floor(ms / 60000);
+  if (m < 60) return m + ' 分钟';
+  const h = Math.floor(m / 60);
+  if (h < 48) return h + ' 小时 ' + (m % 60) + ' 分';
+  return Math.floor(h / 24) + ' 天 ' + (h % 24) + ' 小时';
+}
+
+/**
+ * GET /api/auth/session-status —— 登录态体检
+ * 返回本地会话信息（创建/更新/到期时间）+ 官方 token 实测结果
+ */
+async function sessionStatus(ctx) {
+  const s = ctx.session;
+  if (!s) return { ok: true, loggedIn: false, tokenValid: false, reason: 'no-session' };
+
+  const now = Date.now();
+  const updatedAt = s.updatedAt || s.createdAt || now;
+  const expiresAt = updatedAt + cfg.SESSION_TTL;
+  const remainingMs = expiresAt - now;
+
+  // 官方 token 实测（60 秒缓存）
+  if (!(tokenCheck.sid === s.sid && now - tokenCheck.at < TOKEN_CHECK_TTL)) {
+    const r = await checkToken(s.token);
+    tokenCheck = Object.assign({ sid: s.sid, at: now }, r);
+    // 顺手把最新用户信息刷进会话（保留已有 id，官方接口可能不再返回 id）
+    if (r.valid) {
+      const fresh = await fetchSelf(s.token);
+      if (fresh) sessions.update(s.sid, { user: mergeUser(s.user, fresh) });
+    }
+  }
+
+  return {
+    ok: true,
+    loggedIn: true,
+    user: publicUser(s.user),
+    session: {
+      createdAt: s.createdAt || updatedAt,
+      updatedAt,
+      expiresAt,
+      remainingMs,
+      remainingText: fmtRemaining(remainingMs),
+      expiredLocal: remainingMs <= 0,
+    },
+    tokenValid: tokenCheck.valid,
+    tokenCode: tokenCheck.code || '',
+    tokenMessage: tokenCheck.message || '',
+    checkedAt: tokenCheck.at,
+    checking: false,
+  };
 }
 
 /** POST /api/auth/logout */
@@ -269,6 +374,7 @@ module.exports = {
   browserCancel,
   tokenLogin,
   me,
+  sessionStatus,
   logout,
   publicUser,
   fetchSelf,

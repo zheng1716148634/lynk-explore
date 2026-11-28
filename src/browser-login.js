@@ -112,8 +112,10 @@ async function verifyToken(token) {
     path: '/app/setUp/user/self/info',
     token,
   });
-  if (res && res.code === 'success' && res.data && res.data.id) {
-    return res.data;
+  // 官方接口已不再返回 id（2026-11 实测恒为 null），有昵称/手机号即视为有效
+  const d = res && res.data;
+  if (res && res.code === 'success' && d && (d.id || d.displayName || d.nickName || d.mobile || d.name)) {
+    return d;
   }
   return null;
 }

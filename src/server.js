@@ -127,10 +127,22 @@ const routes = [
   ['POST', '/api/auth/browser/cancel', authRoutes.browserCancel],
   ['POST', '/api/auth/token', authRoutes.tokenLogin],
   ['GET', '/api/auth/me', authRoutes.me],
+  ['GET', '/api/auth/session-status', authRoutes.sessionStatus],
   ['POST', '/api/auth/logout', authRoutes.logout],
 
   ['GET', '/api/explore/tabs', exploreRoutes.tabs],
   ['GET', '/api/explore/feed', exploreRoutes.feed],
+  ['GET', '/api/explore/square', exploreRoutes.square],
+  ['GET', '/api/explore/square/follow', exploreRoutes.squareFollow],
+  ['GET', '/api/explore/topics/hot', exploreRoutes.topicsHot],
+  ['GET', '/api/explore/topics', exploreRoutes.topics],
+  ['GET', '/api/explore/topic', exploreRoutes.topicDetail],
+  ['POST', '/api/explore/topic-compose', exploreRoutes.topicCompose],
+  ['POST', '/api/explore/publish', exploreRoutes.publish],
+  ['POST', '/api/explore/upload', exploreRoutes.uploadImage],
+  ['GET', '/api/explore/dynamic', exploreRoutes.dynamicDetail],
+  ['GET', '/api/explore/dynamic/comments', exploreRoutes.dynamicComments],
+  ['POST', '/api/explore/dynamic/comment', exploreRoutes.createDynamicComment],
   ['GET', '/api/explore/article', exploreRoutes.article],
   ['GET', '/api/explore/comments', exploreRoutes.comments],
   ['GET', '/api/explore/comments/hot', exploreRoutes.hotComments],
@@ -172,6 +184,10 @@ const PAGES = {
   '/login': 'login.html',
   '/list': 'list.html',
   '/article': 'article.html',
+  '/dynamic': 'dynamic.html',
+  '/topics': 'topics.html',
+  '/topic': 'topic.html',
+  '/publish': 'publish.html',
   '/auto': 'auto.html',
 };
 
@@ -273,20 +289,22 @@ async function imageProxy(query, res) {
 
 function readBody(req) {
   return new Promise((resolve) => {
-    let raw = '';
+    const chunks = [];
     let size = 0;
+    // 上限 12MB：发布图片 ≤8MB，base64 后约 10.7MB + JSON 结构
+    const MAX = 12 * 1024 * 1024;
     req.on('data', (c) => {
       size += c.length;
-      if (size > 1024 * 1024) {
+      if (size > MAX) {
         req.destroy();
         return;
       }
-      raw += c;
+      chunks.push(c);
     });
     req.on('end', () => {
-      if (!raw) return resolve({});
+      if (!chunks.length) return resolve({});
       try {
-        resolve(JSON.parse(raw));
+        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
       } catch (_) {
         resolve({});
       }

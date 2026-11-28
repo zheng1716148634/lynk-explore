@@ -5,10 +5,17 @@
   const $ = (id) => document.getElementById(id);
   const state = { mode: 'sms', counting: false, submitting: false, challenge: '' };
 
-  // 已登录直接进列表
-  api('/api/auth/me')
+  // 已登录且官方 token 仍有效才直接进列表；
+  // 本地会话在但 token 已失效时清掉旧会话、留在登录页（否则会形成 /login ↔ /list 死循环）
+  api('/api/auth/session-status')
     .then((r) => {
-      if (r && r.loggedIn) location.replace('/list');
+      if (!r || !r.loggedIn) return;
+      if (r.tokenValid) {
+        location.replace('/list');
+        return;
+      }
+      api('/api/auth/logout', { method: 'POST', body: {} }).catch(() => {});
+      showAlert('原登录已失效（' + (r.tokenMessage || 'token 过期') + '），请重新登录');
     })
     .catch(() => {});
 

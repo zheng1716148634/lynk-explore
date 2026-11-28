@@ -10,6 +10,7 @@
   const loadMoreBtn = document.getElementById('loadMoreComment');
   const replyInput = document.getElementById('replyInput');
   const sendBtn = document.getElementById('sendBtn');
+  const aiBtn = document.getElementById('aiBtn');
   const replyBar = document.getElementById('replyBar');
 
   const state = {
@@ -23,6 +24,7 @@
     comments: [],
     replyTo: null,
     sending: false,
+    aiLoading: false,
   };
 
   document.getElementById('back').addEventListener('click', () => {
@@ -289,6 +291,47 @@
       send();
     }
   });
+
+  /* ------------------------------------------------------------------ */
+  /* AI 生成评论（只生成填入，发送由人手动点击）                            */
+  /* ------------------------------------------------------------------ */
+
+  async function aiGenerate() {
+    if (state.aiLoading) return;
+    if (!id) return;
+    if (replyInput.value.trim() && !confirm('输入框已有内容，重新生成会覆盖它，继续？')) return;
+
+    state.aiLoading = true;
+    aiBtn.disabled = true;
+    const oldLabel = aiBtn.textContent;
+    aiBtn.textContent = '生成中…';
+    replyInput.placeholder = 'AI 正在阅读本文并撰写评论…';
+
+    try {
+      const r = await api('/api/auto/preview', { method: 'POST', body: { id } });
+      const text = String(r.comment || '').trim();
+      if (!text) throw new Error('AI 没写出合适的评论，再试一次吧');
+
+      replyInput.value = text;
+      replyInput.dispatchEvent(new Event('input'));
+      replyInput.placeholder = '留下你的精彩回复';
+      replyInput.focus();
+      toast('已生成，确认内容后自己点「发送」');
+    } catch (err) {
+      replyInput.placeholder = '留下你的精彩回复';
+      if (err.code === 'ai.noKey' || err.code === 'ai.noModel') {
+        toast('还没配置 AI，请先到「AI 配置」页填写接口和模型');
+      } else {
+        toast(err.message);
+      }
+    } finally {
+      state.aiLoading = false;
+      aiBtn.disabled = false;
+      aiBtn.textContent = oldLabel;
+    }
+  }
+
+  aiBtn.addEventListener('click', aiGenerate);
 
   function scrollToCommentSection() {
     const y = commentSection.getBoundingClientRect().top + window.scrollY - 56;
