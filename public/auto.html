@@ -58,20 +58,7 @@
         </div>
       </section>
 
-      <!-- 2. 当前 API（只占一行，点开才是配置面板） -->
-      <button class="auto-card auto-api" id="apiOpenBtn" type="button">
-        <span class="auto-api-dot" id="apiDot" aria-hidden="true"></span>
-        <span class="auto-api-text">
-          <b id="apiName">还没有配置 API</b>
-          <span id="apiMeta">点这里填地址、Key 和模型</span>
-        </span>
-        <span class="auto-api-action">
-          <span id="apiBtnText">配置</span>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg>
-        </span>
-      </button>
-
-      <!-- 3. 创作风格 -->
+      <!-- 2. 创作风格 -->
       <section class="auto-card">
         <div class="auto-card-head">
           <h2>创作风格</h2>
@@ -143,7 +130,7 @@
         </div>
       </section>
 
-      <!-- 4. 运行策略 -->
+      <!-- 3. 运行策略 -->
       <section class="auto-card">
         <div class="auto-card-head">
           <h2>运行策略</h2>
@@ -185,7 +172,7 @@
           <label class="auto-switch">
             <span class="auto-switch-text">
               <b>跳过已经评论过的内容</b>
-              <span>避免在同一篇下面重复留言</span>
+              <span>评论前先查这篇下面有没有本账号的留言</span>
             </span>
             <input type="checkbox" id="skipCommented" />
           </label>
@@ -203,7 +190,7 @@
         </div>
       </section>
 
-      <!-- 5. 日志 -->
+      <!-- 4. 日志 -->
       <section class="auto-card">
         <div class="auto-card-head">
           <h2>运行日志</h2>
@@ -219,6 +206,16 @@
         建议先「试生成一条」确认语气，再正式开启。
       </footer>
     </main>
+
+    <!-- API 配置悬浮球：点开是配置面板 -->
+    <button class="auto-fab" id="apiOpenBtn" type="button" aria-label="API 配置">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+        <path d="M4.8 8.2h8M18.2 8.2h1M4.8 15.8h3.4M14.8 15.8h4.4" />
+        <circle cx="15.4" cy="8.2" r="2.2" />
+        <circle cx="10.6" cy="15.8" r="2.2" />
+      </svg>
+      <span class="auto-fab-dot" id="apiDot" aria-hidden="true"></span>
+    </button>
 
     <!-- API 配置面板（悬浮，不占页面空间） -->
     <div class="auto-sheet-mask" id="apiSheetMask" hidden>

@@ -8,6 +8,8 @@
   const userBox = document.getElementById('userBox');
 
   const state = { pageNo: 1, pageSize: 10, loading: false, hasMore: true, tab: '1001', total: 0 };
+  let seq = 0; // 请求序号：reset 后丢弃过期响应，避免旧数据混进新列表
+  let cooldownUntil = 0; // 请求失败后的冷却时间，避免滚动时持续重试
 
   /* ---------- 顶部用户区 ---------- */
   async function initUser() {
@@ -109,9 +111,11 @@
   }
 
   function reset() {
+    seq += 1;
     state.pageNo = 1;
     state.hasMore = true;
     state.total = 0;
+    state.loading = false;
     feedEl.innerHTML = skeleton(4);
     endEl.textContent = '加载中…';
   }
@@ -119,12 +123,15 @@
   async function loadMore() {
     if (state.loading || !state.hasMore) return;
     state.loading = true;
+    const mySeq = seq;
+    const beforeHeight = document.documentElement.scrollHeight;
     if (state.pageNo === 1 && !feedEl.querySelector('.skeleton')) feedEl.innerHTML = skeleton(3);
 
     try {
       const r = await api(
         '/api/explore/feed?pageNo=' + state.pageNo + '&pageSize=' + state.pageSize
       );
+      if (mySeq !== seq) return;
       if (state.pageNo === 1) feedEl.innerHTML = '';
       state.total = r.total;
       const list = r.list || [];
@@ -137,24 +144,74 @@
       }
       endEl.textContent = state.hasMore ? '上滑加载更多' : '已经到底了 · 共 ' + state.total + ' 条';
     } catch (err) {
+      if (mySeq !== seq) return;
       if (state.pageNo === 1) feedEl.innerHTML = '';
-      endEl.textContent = '';
+      endEl.textContent = '加载失败，点击重试';
+      cooldownUntil = Date.now() + 3000;
       toast(err.message);
     } finally {
-      state.loading = false;
+      if (mySeq === seq) {
+        state.loading = false;
+        // 新内容渲染后触发区可能仍在屏幕内，主动续拉下一屏
+        if (document.documentElement.scrollHeight > beforeHeight) checkMore();
+      }
     }
   }
 
   /* ---------- 滚动加载 ---------- */
+  const TRIGGER = 400; // 距底部多少像素开始预加载
   let io = null;
+  let checkTimer = 0;
+
+  function nearBottom() {
+    const docEl = document.documentElement;
+    const vh = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
+    const y = window.scrollY || docEl.scrollTop || 0;
+    return y + vh + TRIGGER >= docEl.scrollHeight;
+  }
+
+  /**
+   * 主动复检是否需要继续加载。
+   * 移动端首屏内容常常不足「一屏 + rootMargin」，IntersectionObserver 只会回调一次 isIntersecting=true，
+   * 之后 end 一直停在触发区内不会再有 true 事件，页面就再也拉不动了；所以渲染完成和滚动时都要复检。
+   */
+  function checkMore() {
+    if (checkTimer) return;
+    checkTimer = setTimeout(() => {
+      checkTimer = 0;
+      if (state.tab !== '1001' || state.loading || !state.hasMore) return;
+      if (Date.now() < cooldownUntil) return;
+      if (nearBottom()) loadMore();
+    }, 80);
+  }
+
   function bindScroll() {
     io = new IntersectionObserver(
       (entries) => {
-        if (entries[0].isIntersecting && state.tab === '1001') loadMore();
+        if (entries.some((e) => e.isIntersecting)) checkMore();
       },
-      { rootMargin: '600px 0px' }
+      { rootMargin: '0px 0px ' + TRIGGER + 'px 0px' }
     );
     io.observe(endEl);
+
+    // 惯性滚动时 IntersectionObserver 回调不够及时，用 scroll 兜底
+    let raf = 0;
+    const onScroll = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        checkMore();
+      });
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll);
+
+    // 兜底：点击底部提示也能继续加载
+    endEl.addEventListener('click', () => {
+      if (state.tab !== '1001' || state.loading || !state.hasMore) return;
+      cooldownUntil = 0;
+      loadMore();
+    });
   }
 
   (async function boot() {

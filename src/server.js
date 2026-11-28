@@ -35,6 +35,84 @@ const PUBLIC_DIR = pickPublicDir();
 const START_AT = Date.now();
 
 /* ------------------------------------------------------------------ */
+/* 本地开发热刷新                                                       */
+/* public/ 改动 → 推一条 reload 给页面（不用重启进程）                   */
+/* src/    改动 → node --watch 重启进程，页面等它回来后自己刷新          */
+/* 部署到 Vercel 或设置 LYNK_RELOAD=0 时关闭                            */
+/* ------------------------------------------------------------------ */
+
+const LIVE_RELOAD = !cfg.IS_SERVERLESS && process.env.LYNK_RELOAD !== '0';
+const reloadClients = new Set();
+let reloadTimer = 0;
+
+function broadcastReload() {
+  for (const res of reloadClients) {
+    try {
+      res.write('data: reload\n\n');
+    } catch (_) {
+      reloadClients.delete(res);
+    }
+  }
+}
+
+function watchPublic() {
+  if (!LIVE_RELOAD) return;
+  try {
+    fs.watch(PUBLIC_DIR, { recursive: true }, (_evt, file) => {
+      // 忽略编辑器临时文件（.xxx.swp、xxx~ 之类）
+      if (file && /(^|\/)[.~]/.test(String(file))) return;
+      clearTimeout(reloadTimer);
+      reloadTimer = setTimeout(broadcastReload, 120);
+    });
+  } catch (e) {
+    console.warn('  [reload] 监听 public 失败：' + e.message);
+  }
+}
+
+const RELOAD_JS = `(function () {
+  var alive = false;
+  function waitBack() {
+    var t = setInterval(function () {
+      fetch('/api/health', { cache: 'no-store' })
+        .then(function (r) { if (r.ok) { clearInterval(t); location.reload(); } })
+        .catch(function () {});
+    }, 800);
+  }
+  function connect() {
+    var es = new EventSource('/__reload');
+    es.onopen = function () { alive = true; };
+    es.onmessage = function (e) { if (e.data === 'reload') location.reload(); };
+    es.onerror = function () {
+      es.close();
+      if (alive) return waitBack();
+      setTimeout(connect, 1500);
+    };
+  }
+  connect();
+})();`;
+
+function sseReload(req, res) {
+  res.writeHead(200, {
+    'content-type': 'text/event-stream; charset=utf-8',
+    'cache-control': 'no-store',
+    connection: 'keep-alive',
+  });
+  res.write('retry: 1500\n\n');
+  reloadClients.add(res);
+  const ping = setInterval(() => {
+    try {
+      res.write(': ping\n\n');
+    } catch (_) {
+      /* 连接已断，close 里会清理 */
+    }
+  }, 25000);
+  req.on('close', () => {
+    clearInterval(ping);
+    reloadClients.delete(res);
+  });
+}
+
+/* ------------------------------------------------------------------ */
 /* 路由表                                                              */
 /* ------------------------------------------------------------------ */
 
@@ -104,11 +182,17 @@ function sendFile(res, filePath) {
       res.end('页面不存在');
       return;
     }
+    const ext = path.extname(filePath).toLowerCase();
+    // 本地开发时给页面挂上热刷新脚本
+    const body =
+      LIVE_RELOAD && ext === '.html'
+        ? buf.toString('utf8').replace('</body>', '  <script src="/__reload.js"></script>\n</body>')
+        : null;
     res.writeHead(200, {
-      'content-type': MIME[path.extname(filePath).toLowerCase()] || 'application/octet-stream',
+      'content-type': MIME[ext] || 'application/octet-stream',
       'cache-control': 'no-cache',
     });
-    res.end(buf);
+    res.end(body === null ? buf : body);
   });
 }
 
@@ -220,6 +304,16 @@ async function handle(req, res) {
 
   res.setHeader('x-content-type-options', 'nosniff');
 
+  // 本地开发热刷新
+  if (LIVE_RELOAD && pathname === '/__reload.js') {
+    res.writeHead(200, {
+      'content-type': 'application/javascript; charset=utf-8',
+      'cache-control': 'no-store',
+    });
+    return res.end(RELOAD_JS);
+  }
+  if (LIVE_RELOAD && pathname === '/__reload') return sseReload(req, res);
+
   // 图片代理
   if (pathname === '/api/img') return imageProxy(query, res);
 
@@ -314,12 +408,34 @@ module.exports.default = handle;
 
 // 本地直接 `node src/server.js` 时才监听端口；Serverless 只导出 handle
 if (require.main === module) {
-  http.createServer(handle).listen(cfg.PORT, () => {
+  const server = http.createServer(handle);
+
+  // 端口被占用时给一句人话，而不是让进程崩掉触发 --watch 的 Failed running
+  server.on('error', (e) => {
+    if (e.code === 'EADDRINUSE') {
+      console.log('');
+      console.log('  端口 ' + cfg.PORT + ' 已经被占用，大概率是已经开着一个了。');
+      console.log('  直接打开 http://localhost:' + cfg.PORT + ' 用那个实例就行；');
+      console.log('  想再开一个可以换端口： PORT=' + (cfg.PORT + 1) + ' npm run dev');
+      console.log('  查看是谁占着： lsof -nP -iTCP:' + cfg.PORT + ' -sTCP:LISTEN');
+      console.log('');
+      process.exit(0);
+    }
+    console.error('  [server] 启动失败：' + e.message);
+    process.exit(1);
+  });
+
+  server.listen(cfg.PORT, () => {
     console.log('');
     console.log('  领克·领地 复刻版已启动');
     console.log('  本地地址： http://localhost:' + cfg.PORT);
     console.log('  登录页：   http://localhost:' + cfg.PORT + '/login');
     console.log('  列表页：   http://localhost:' + cfg.PORT + '/list');
+    if (LIVE_RELOAD) {
+      console.log('  改 public/ 会直接刷页面；改 src/ 会重启进程（--watch），页面自动重连');
+    }
     console.log('');
   });
+
+  watchPublic();
 }

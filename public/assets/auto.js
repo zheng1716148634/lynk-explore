@@ -55,7 +55,7 @@
     $('dryRun').checked = Boolean(cfg.dryRun);
     $('skipCommented').checked = Boolean(cfg.skipCommented);
     $('onlyWithImage').checked = Boolean(cfg.onlyWithImage);
-    renderApiBar(cfg);
+    renderApiFab(cfg);
   }
 
   function collect() {
@@ -116,33 +116,38 @@
     }
   }
 
-  /* ---------------- 当前 API 摘要条 ---------------- */
+  /* ---------------- API 悬浮球 ---------------- */
 
   function activeProfile() {
     return state.profiles.find((p) => p.id === state.activeId) || null;
   }
 
-  function renderApiBar(cfg) {
+  function renderApiFab(cfg) {
     state.profiles = (cfg && cfg.profiles) || [];
     state.activeId = (cfg && cfg.activeId) || '';
     const p = activeProfile();
+    const fab = $('apiOpenBtn');
+    const dot = $('apiDot');
 
-    if (!p) {
-      $('apiName').textContent = '还没有配置 API';
-      $('apiMeta').textContent = '点这里填地址、Key 和模型';
-      $('apiDot').classList.remove('ok');
-      $('apiBtnText').textContent = '配置';
-      return;
+    const ready = Boolean(p && p.model);
+
+    // 球上没有文字，把「用的是哪套」放进 title / aria-label
+    let label = 'API 配置';
+    if (p) {
+      const bits = [p.name || p.host || '未命名配置', p.model || '未选模型'];
+      // 名字本身就是域名时不再重复显示
+      if (p.host && p.name !== p.host) bits.push(p.host);
+      label += '：' + bits.join(' · ');
+    } else {
+      label += '：还没有配置，点这里填地址、Key 和模型';
     }
 
-    $('apiName').textContent = p.name || p.host || '未命名配置';
-    const bits = [p.model || '未选模型'];
-    // 名字本身就是域名时不再重复显示
-    if (p.host && p.name !== p.host) bits.push(p.host);
-    if (!p.hasKey) bits.push('没有 Key');
-    $('apiMeta').textContent = bits.join(' · ');
-    $('apiDot').classList.toggle('ok', Boolean(p.model));
-    $('apiBtnText').textContent = state.profiles.length > 1 ? '切换' : '配置';
+    fab.classList.toggle('ok', ready);
+    fab.title = label;
+    fab.setAttribute('aria-label', label);
+
+    dot.classList.toggle('ok', ready);
+    dot.classList.toggle('warn', Boolean(p) && !ready);
   }
 
   /* ---------------- API 配置面板 ---------------- */
@@ -333,7 +338,7 @@
     btn.textContent = '保存中…';
     try {
       const r = await api('/api/auto/profile/save', { method: 'POST', body });
-      renderApiBar(r.config);
+      renderApiFab(r.config);
       closeSheet();
       toast('已切换到「' + (r.config.activeName || '新配置') + '」');
     } catch (e) {
@@ -347,7 +352,7 @@
   async function activateProfile(id) {
     try {
       const r = await api('/api/auto/profile/activate', { method: 'POST', body: { id } });
-      renderApiBar(r.config);
+      renderApiFab(r.config);
       editProfile(id);
       toast('已切换到「' + (r.config.activeName || '这套配置') + '」');
     } catch (e) {
@@ -362,7 +367,7 @@
     if (!confirm('删除「' + label + '」？只删本地保存的地址和 Key，不影响账号。')) return;
     try {
       const r = await api('/api/auto/profile/delete', { method: 'POST', body: { id: state.editingId } });
-      renderApiBar(r.config);
+      renderApiFab(r.config);
       state.pfModels = [];
       editProfile(r.config.activeId || '');
       toast('已删除');

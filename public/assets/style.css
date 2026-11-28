@@ -2351,77 +2351,64 @@ html[data-theme='light'] .auto-dock-state.dirty {
   text-align: center;
 }
 
-/* 当前 API 摘要条（配置本体在悬浮面板里） */
-.auto-api {
+/* API 配置悬浮球（配置本体在悬浮面板里） */
+.auto-fab {
+  position: fixed;
+  z-index: 45;
+  /* 贴着 480 外壳的右边，窄屏时退化成 14px */
+  right: max(14px, calc(50% - 226px));
+  bottom: calc(96px + var(--safe-bottom));
   display: flex;
   align-items: center;
-  gap: 10px;
-  /* button 是收缩适应宽度的，需要显式补齐左右 margin */
-  width: calc(100% - 28px);
-  font: inherit;
-  color: var(--text);
-  text-align: left;
+  justify-content: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: var(--surface-2);
+  border: 1px solid var(--line-2);
+  color: var(--text-2);
+  box-shadow: var(--shadow-pop);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
-  transition: border-color 0.15s ease, background 0.15s ease;
+  transition: transform 0.16s ease, background 0.16s ease, border-color 0.16s ease;
 }
 
-.auto-api:active {
-  background: var(--surface-2);
+.auto-fab:active {
+  transform: scale(0.93);
+  background: var(--surface-3);
 }
 
-.auto-api-dot {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--text-4);
+.auto-fab svg {
+  width: 23px;
+  height: 23px;
 }
 
-.auto-api-dot.ok {
-  background: #24c878;
-}
-
-.auto-api-text {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.auto-api-text b {
-  overflow: hidden;
-  font-size: 13.5px;
-  font-weight: 600;
-  line-height: 1.35;
-  color: var(--text);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.auto-api-text span {
-  overflow: hidden;
-  font-size: 11.5px;
-  line-height: 1.35;
-  color: var(--text-3);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.auto-api-action {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 1px;
-  font-size: 12.5px;
-  font-weight: 600;
+/* 已配好可用的模型：品牌色描边 */
+.auto-fab.ok {
+  border-color: var(--brand-line);
   color: var(--brand-ink);
 }
 
-.auto-api-action svg {
-  width: 14px;
-  height: 14px;
+.auto-fab-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 2px solid var(--surface-2);
+  background: var(--text-4);
+  transition: background 0.16s ease;
+}
+
+.auto-fab-dot.ok {
+  background: #24c878;
+}
+
+/* 有配置但缺模型 / 缺 Key：提示还没配完 */
+.auto-fab-dot.warn {
+  background: #d99a2b;
+  animation: autoPulse 2.2s ease-in-out infinite;
 }
 
 /* API 配置面板 */
@@ -2656,9 +2643,6 @@ html[data-theme='light'] .auto-dock-state.dirty {
   .auto-card {
     margin-left: 10px;
     margin-right: 10px;
-  }
-  .auto-api {
-    width: calc(100% - 20px);
   }
   .auto-login-tip {
     margin-left: 10px;

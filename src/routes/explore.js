@@ -163,7 +163,7 @@ async function postComment(opts) {
       ok: true,
       comment: normComment(
         Object.assign({ content, createdOn: String(Date.now()) }, res.data || {}),
-        opts.user && opts.user.id
+        opts.me || meFromUser(opts.user, opts.extraIds)
       ),
     };
   }
@@ -176,9 +176,49 @@ async function postComment(opts) {
   };
 }
 
-function normComment(c, myId) {
+function avatarKey(url) {
+  const s = String(url || '').trim();
+  if (!s) return '';
+  const i = s.lastIndexOf('/');
+  return (i >= 0 ? s.slice(i + 1) : s).toLowerCase();
+}
+
+/** 把会话用户整理成「认领评论」用的身份信息 */
+function meFromUser(user, extraIds) {
+  const ids = [];
+  if (user && user.id) ids.push(String(user.id));
+  for (const id of extraIds || []) {
+    if (id && ids.indexOf(String(id)) < 0) ids.push(String(id));
+  }
+  return {
+    ids,
+    name: String((user && (user.displayName || user.nickName || user.name)) || '').trim(),
+    avatar: avatarKey(user && user.avatarUrl),
+  };
+}
+
+/**
+ * 判断一条评论是不是本账号发的。
+ * 注意：评论里的 creator 和 /app/setUp/user/self/info 返回的 id 不是同一套
+ * （实测同一账号也会不同，如 id=7143191… vs creator=7082124…），
+ * 所以只比 id 会永远认不出来，必须用头像、昵称兜底。
+ * @param {boolean} loose 判断「这篇还要不要评论」时用宽松模式：昵称一致也算自己
+ */
+function isMyComment(c, me, loose) {
+  if (!c || !me) return false;
+  const id = String(c.creator || '');
+  if (id && me.ids.indexOf(id) >= 0) return true;
+  const av = avatarKey(c.avatarUrl);
+  if (av && me.avatar && av === me.avatar) return true;
+  if (!loose) return false;
+  const name = String(c.creatorName || '').trim();
+  // 宁可少评一条，也别重复评
+  return Boolean(name) && name === me.name;
+}
+
+function normComment(c, me) {
   if (!c) return null;
-  const subs = Array.isArray(c.subCommentList) ? c.subCommentList.map((x) => normComment(x, myId)) : [];
+  const subs = Array.isArray(c.subCommentList) ? c.subCommentList.map((x) => normComment(x, me)) : [];
   return {
     commentId: String(c.commentId || ''),
     content: c.content || '',
@@ -194,9 +234,50 @@ function normComment(c, myId) {
     communityIdentify: c.communityIdentify || [],
     officialIdentify: c.officialIdentify || '',
     medalUrl: c.medalUrl || '',
-    isMine: Boolean(myId && String(c.creator) === String(myId)),
+    isMine: isMyComment(c, me),
     subCommentList: subs,
   };
+}
+
+/**
+ * 查一篇文章下面有没有本账号发过的评论（含楼中楼回复）。
+ * 官方没有「我在这篇下的评论」这种接口，只能翻评论列表，所以最多翻 maxPages 页。
+ * @returns {Promise<{ok:boolean, found?:boolean, comment?:object, message?:string}>}
+ */
+async function findMyComment(opts) {
+  const relaCode = String(opts.relaCode || '').trim();
+  const me = opts.me || meFromUser(opts.user, opts.extraIds);
+  if (!relaCode || !me || (!me.ids.length && !me.name)) {
+    return { ok: false, message: '缺少内容 id 或用户信息' };
+  }
+
+  const pageSize = Math.min(50, Math.max(1, Number(opts.pageSize) || 20));
+  const maxPages = Math.max(1, Number(opts.maxPages) || 5);
+
+  for (let pageNo = 1; pageNo <= maxPages; pageNo++) {
+    const res = await lynk.request({
+      path: '/app/explore/home-page/comments/all/query',
+      params: { typeCode: 'content', relaCode, pageNo, pageSize, pageType: 2 },
+      token: opts.token,
+    });
+    if (!res || res.code !== 'success') {
+      return { ok: false, message: (res && res.message) || '评论列表加载失败' };
+    }
+
+    const d = res.data || {};
+    const list = Array.isArray(d.data) ? d.data : [];
+    for (const c of list) {
+      if (isMyComment(c, me, true)) return { ok: true, found: true, comment: c };
+      const subs = Array.isArray(c.subCommentList) ? c.subCommentList : [];
+      const hit = subs.filter((x) => isMyComment(x, me, true))[0];
+      if (hit) return { ok: true, found: true, comment: hit };
+    }
+
+    if (list.length < pageSize) break;
+    if (Number(d.total || 0) <= pageNo * pageSize) break;
+  }
+
+  return { ok: true, found: false };
 }
 
 /* ------------------------------------------------------------------ */
@@ -311,7 +392,7 @@ async function comments(ctx) {
   if (!relaCode) return fail('缺少内容 id');
   const pageNo = Math.max(1, Number(ctx.query.pageNo) || 1);
   const pageSize = Math.min(50, Math.max(1, Number(ctx.query.pageSize) || 10));
-  const myId = ctx.session && ctx.session.user && ctx.session.user.id;
+  const me = meFromUser(ctx.session && ctx.session.user);
 
   const res = await lynk.request({
     path: '/app/explore/home-page/comments/all/query',
@@ -328,7 +409,7 @@ async function comments(ctx) {
     pageNo,
     pageSize,
     hasMore: total > pageNo * pageSize,
-    list: (d.data || []).map((c) => normComment(c, myId)),
+    list: (d.data || []).map((c) => normComment(c, me)),
   };
 }
 
@@ -336,14 +417,14 @@ async function comments(ctx) {
 async function hotComments(ctx) {
   const relaCode = String(ctx.query.relaCode || '').trim();
   if (!relaCode) return { ok: true, list: [] };
-  const myId = ctx.session && ctx.session.user && ctx.session.user.id;
+  const me = meFromUser(ctx.session && ctx.session.user);
   const res = await lynk.request({
     path: '/app/explore/point/boutique-top/comments/all/query',
     params: { typeCode: 'content', relaCode, pageNo: 1, pageSize: 5, pageType: 2, findCode: 1 },
     token: ctx.token,
   });
   if (!res || res.code !== 'success') return { ok: true, list: [] };
-  return { ok: true, list: ((res.data && res.data.data) || []).map((c) => normComment(c, myId)) };
+  return { ok: true, list: ((res.data && res.data.data) || []).map((c) => normComment(c, me)) };
 }
 
 /** POST /api/explore/comment */
@@ -422,6 +503,7 @@ module.exports = {
   // 供自动评论复用
   getArticle,
   postComment,
+  findMyComment,
   htmlToText,
   extractImages,
   sanitizeHtml,

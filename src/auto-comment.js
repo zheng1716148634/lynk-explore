@@ -8,7 +8,7 @@
  *
  * 所有"像人"的细节都在这里：
  *   - 间隔随机（默认 25~75 秒）
- *   - 跳过已评论过的文章（记录在 data/auto-state.json）
+ *   - 跳过已评论过的文章：本地记录 + 发评论前再查一遍该篇下有没有本账号的留言
  *   - 生成结果做去重、去模板句、长度裁剪
  *   - 遇到风控/掉登录立刻停机，不硬刚
  */
@@ -96,6 +96,8 @@ function loadStore() {
   } catch (_) {}
   store = {
     commented: raw.commented && typeof raw.commented === 'object' ? raw.commented : {},
+    // 评论里认领「本账号」用的 creator id（和会话 user.id 不是同一套，发成功一次就学会）
+    myIds: Array.isArray(raw.myIds) ? raw.myIds.filter(Boolean).map(String) : [],
   };
   return store;
 }
@@ -365,6 +367,10 @@ async function runLoop(ctx) {
   const store2 = loadStore();
   const queueSeen = new Set();
 
+  if (cfg.skipCommented && !(ctx.user && ctx.user.id)) {
+    log('warn', '拿不到当前账号 id，本轮无法核对「这篇是否已经留过言」');
+  }
+
   let pageNo = 1;
   let pages = 0;
 
@@ -447,6 +453,44 @@ async function runLoop(ctx) {
           continue;
         }
 
+        // 本篇下面已经有本账号的评论：留过言了就不再发，直接换下一篇
+        // 认人靠 id + 头像 + 昵称（评论的 creator 和会话 user.id 不是同一套 id）
+        const me = {
+          ids: [String((ctx.user && ctx.user.id) || '')].concat(store2.myIds || []).filter(Boolean),
+          name: String((ctx.user && ctx.user.displayName) || '').trim(),
+          avatar: String((ctx.user && ctx.user.avatarUrl) || '').split('/').pop().toLowerCase(),
+        };
+        if (cfg.skipCommented && (me.ids.length || me.name)) {
+          const chk = await explore.findMyComment({
+            relaCode: item.id,
+            me,
+            token: ctx.token,
+          });
+          if (!chk.ok) {
+            state.stats.skipped++;
+            log('warn', '本篇评论列表查不到，先跳过：' + chk.message);
+            state.current = null;
+            continue;
+          }
+          if (chk.found) {
+            const mine = chk.comment || {};
+            state.stats.skipped++;
+            // 顺手记住这次认出来的 creator id，之后就能直接按 id 认
+            const cid = String(mine.creator || '');
+            if (cid && store2.myIds.indexOf(cid) < 0) store2.myIds.push(cid);
+            store2.commented[item.id] = {
+              at: Date.now(),
+              content: mine.content || '',
+              title: full.title,
+              fromServer: true,
+            };
+            saveStore();
+            log('info', `本篇已有本账号的评论，跳过：《${full.title || item.id}》`);
+            state.current = null;
+            continue;
+          }
+        }
+
         state.current.stage = 'thinking';
         let comment = '';
         try {
@@ -491,6 +535,9 @@ async function runLoop(ctx) {
 
         if (r.ok) {
           state.stats.sent++;
+          // 记下自己在评论里的 creator id，下次判断「这篇评过没」就准了
+          const cid = r.comment && r.comment.creator ? String(r.comment.creator) : '';
+          if (cid && store2.myIds.indexOf(cid) < 0) store2.myIds.push(cid);
           store2.commented[item.id] = { at: Date.now(), content: comment, title: full.title };
           saveStore();
           state.lastComment = { id: item.id, title: full.title, content: comment, at: Date.now() };
