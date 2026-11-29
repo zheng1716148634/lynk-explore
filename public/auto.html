@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="light">
 <head>
   <meta charset="utf-8" />
   <title>领克领地</title>
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#0b0b0d" />
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23111214'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%23e6002d'/%3E%3C/svg%3E" />
+  <meta name="theme-color" content="#f7f2e6" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='2' fill='%23f7f2e6'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%239c2b26'/%3E%3C/svg%3E" />
   <script src="/assets/theme.js"></script>
   <link rel="stylesheet" href="/assets/style.css" />
 </head>
@@ -15,9 +15,8 @@
       <div class="auto-head-bar">
         <a class="auto-back" href="/list">‹ 返回</a>
         <span class="auto-head-title">AI 自动评论</span>
-        <button class="theme-btn" type="button" data-theme-toggle aria-label="切换主题">
-          <svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="4.1"/><path d="M12 2.6v2.1M12 19.3v2.1M2.6 12h2.1M19.3 12h2.1M5.3 5.3l1.5 1.5M17.2 17.2l1.5 1.5M18.7 5.3l-1.5 1.5M6.8 17.2l-1.5 1.5"/></svg>
-          <svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.6 13.6A8.6 8.6 0 1 1 10.4 3.4a6.9 6.9 0 0 0 10.2 10.2Z"/></svg>
+        <button class="auto-config" id="apiOpenBtn" type="button" aria-label="API 配置">
+          <span class="auto-config-dot" id="apiDot" aria-hidden="true"></span>API 配置
         </button>
       </div>
       <p class="auto-head-desc">读正文和图片 → 写一条评论 → 发送 → 冷却后翻下一篇</p>
@@ -208,14 +207,6 @@
     </main>
 
     <!-- API 配置悬浮球：点开是配置面板 -->
-    <button class="auto-fab" id="apiOpenBtn" type="button" aria-label="API 配置">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
-        <path d="M4.8 8.2h8M18.2 8.2h1M4.8 15.8h3.4M14.8 15.8h4.4" />
-        <circle cx="15.4" cy="8.2" r="2.2" />
-        <circle cx="10.6" cy="15.8" r="2.2" />
-      </svg>
-      <span class="auto-fab-dot" id="apiDot" aria-hidden="true"></span>
-    </button>
 
     <!-- API 配置面板（悬浮，不占页面空间） -->
     <div class="auto-sheet-mask" id="apiSheetMask" hidden>

@@ -73,6 +73,15 @@
     });
     document.getElementById('toTop').addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
 
+    // 首字下沉：正文第一段往往只有一张图，真正带字的第一段才配收
+    const paras = articleRoot.querySelectorAll('.article-content p');
+    for (const p of paras) {
+      if (p.textContent.trim().length > 1) {
+        p.classList.add('para-first');
+        break;
+      }
+    }
+
     // 正文里的图片补全 referer（走本地代理）
     articleRoot.querySelectorAll('.article-content img').forEach((im) => {
       const src = im.getAttribute('src') || '';
@@ -219,11 +228,28 @@
   /* 发送评论                                                             */
   /* ------------------------------------------------------------------ */
 
+  /* 输入框随内容自增高：AI 生成的整条文案要一眼看全，上限屏高 38% */
+  function autoGrow() {
+    const max = Math.round(window.innerHeight * 0.38);
+    replyInput.style.height = 'auto';
+    const need = replyInput.scrollHeight;
+    replyInput.style.height = Math.min(need, max) + 'px';
+    replyInput.style.overflowY = need > max ? 'auto' : 'hidden';
+
+    // 回复栏变高后，给页面底部让出同样的空间，否则最后一条评论会被压住
+    const shell = document.querySelector('.app-shell');
+    if (shell) {
+      shell.style.setProperty('--reply-space', replyBar.offsetHeight + 22 + 'px');
+    }
+  }
+
   replyInput.addEventListener('input', () => {
+    autoGrow();
     sendBtn.disabled = !replyInput.value.trim() || state.sending;
   });
 
   replyInput.addEventListener('focus', () => {
+    autoGrow();
     if (!state.loggedIn) {
       toast('登录后才能参与评论');
       replyInput.blur();
@@ -236,6 +262,7 @@
       state.replyTo = null;
       replyInput.placeholder = '留下你的精彩回复';
       replyBar.classList.remove('replying');
+      autoGrow();
     }
   });
 
@@ -265,6 +292,7 @@
       replyInput.value = '';
       replyInput.placeholder = '留下你的精彩回复';
       replyBar.classList.remove('replying');
+      autoGrow();
       state.replyTo = null;
 
       if (state.article) {
@@ -286,7 +314,7 @@
 
   sendBtn.addEventListener('click', send);
   replyInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.isComposing) {
+    if (e.key === 'Enter' && !e.isComposing && !e.shiftKey) {
       e.preventDefault();
       send();
     }
@@ -303,7 +331,7 @@
 
     state.aiLoading = true;
     aiBtn.disabled = true;
-    const oldLabel = aiBtn.textContent;
+    const oldLabel = aiBtn.innerHTML;
     aiBtn.textContent = '生成中…';
     replyInput.placeholder = 'AI 正在阅读本文并撰写评论…';
 
@@ -314,8 +342,10 @@
 
       replyInput.value = text;
       replyInput.dispatchEvent(new Event('input'));
+      autoGrow();
       replyInput.placeholder = '留下你的精彩回复';
       replyInput.focus();
+      autoGrow();
       toast('已生成，确认内容后自己点「发送」');
     } catch (err) {
       replyInput.placeholder = '留下你的精彩回复';
@@ -327,7 +357,7 @@
     } finally {
       state.aiLoading = false;
       aiBtn.disabled = false;
-      aiBtn.textContent = oldLabel;
+      aiBtn.innerHTML = oldLabel;
     }
   }
 

@@ -67,7 +67,7 @@
       '<div class="hot-card-mask"></div>' +
       '<div class="hot-card-body">' +
       '<b class="hot-card-name"># ' + esc(t.name) + ' #</b>' +
-      '<span class="hot-card-heat">🔥 ' + fmtHot(t.hotCount) + '热度</span>' +
+      '<span class="hot-card-heat">' + fmtHot(t.hotCount) + ' 热度</span>' +
       '</div></a>'
     );
   }
@@ -129,7 +129,7 @@
     let html = '';
     if (!state.keyword && state.hotList.length) {
       html +=
-        '<section class="topic-section"><h2 class="topic-section-title">🔥 热门话题</h2>' +
+        '<section class="topic-section"><h2 class="topic-section-title">热门话题</h2>' +
         '<div class="hot-cards">' + state.hotList.map(hotCardHtml).join('') + '</div></section>';
     }
     html +=

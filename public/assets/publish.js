@@ -6,6 +6,8 @@
   const contentInput = document.getElementById('contentInput');
   const contentCount = document.getElementById('contentCount');
   const aiBtn = document.getElementById('aiBtn');
+  /** 按钮默认长相（含图标），生成中临时改成纯文字，结束后按原样恢复 */
+  const AI_LABEL = aiBtn.innerHTML;
   const topicChips = document.getElementById('topicChips');
   const addTopicBtn = document.getElementById('addTopicBtn');
   const imgGrid = document.getElementById('imgGrid');
@@ -242,7 +244,7 @@
       }
     } finally {
       aiBtn.disabled = false;
-      aiBtn.textContent = '✨ AI 生成文案';
+      aiBtn.innerHTML = AI_LABEL;
     }
   });
 
