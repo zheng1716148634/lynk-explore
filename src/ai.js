@@ -30,10 +30,15 @@ const DEFAULTS = {
 
   // 人设
   persona:
-    '你是一个真实的车主，很喜欢领克汽车',
+    '你是一个真实的车主，很喜欢领克汽车，平时在评论区说话很随意',
   // 风格约束
   style:
-    '抓住内容里 1 个具体细节（场景、路线、配置、拍摄地点、情绪），口语化，别写成广告或作文。要夸这篇文章，如果有体现车型就带上这个车，不要客套开场，不要提问，不要 @ 人，不要带话题标签。要将文章的内容进行提取，然后生成一个精华的评论',
+    '就像真车主刷到这条帖子，顺手在评论区留一句话：先替对方高兴（羡慕、想去、被种草都行），' +
+    '再落到画面里的 1 个具体东西上——地点、路况、车色、改装、装备、露营、带娃、某个瞬间都可以，' +
+    '顺口说自己的感受或类似经历。出现具体车型就带上这台车。' +
+    '是夸人、夸场景、夸生活，不是点评对方写得好不好：' +
+    '不准说"写得""这段""文中""表达""文笔""条理"，也不要总结内容或提炼要点。' +
+    '不要客套开场，不要提问，不要 @ 人，不要带话题标签。',
 
   minLen: 15,
   maxLen: 70,
@@ -133,6 +138,21 @@ function readState() {
   const st = Object.assign({}, raw, { profiles });
   const has = profiles.some((p) => p.id === raw.activeId);
   st.activeId = has ? raw.activeId : profiles[0] ? profiles[0].id : '';
+
+  // 提示语改版：旧默认文案会引导 AI 去点评「这篇文章哪一块写得好」，这里静默迁移成新文案。
+  // 只在「没填」或「还是旧默认原文」时替换，用户自己改过的内容不动。
+  const LEGACY_STYLE_MARKERS = ['要夸这篇文章', '生成一个精华的评论'];
+  const styleStr = String(st.style || '').trim();
+  if (!styleStr || LEGACY_STYLE_MARKERS.some((m) => styleStr.indexOf(m) >= 0)) {
+    st.style = DEFAULTS.style;
+    migrated = true;
+  }
+  // 人设同理：旧默认原文才替换，改过的不动
+  if (!String(st.persona || '').trim() || String(st.persona).trim() === '你是一个真实的车主，很喜欢领克汽车') {
+    st.persona = DEFAULTS.persona;
+    migrated = true;
+  }
+
   if (migrated) {
     delete st.baseUrl;
     delete st.apiKey;

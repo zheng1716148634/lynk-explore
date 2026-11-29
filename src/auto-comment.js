@@ -38,6 +38,12 @@ const BANNED_PATTERNS = [
   /^太棒了/,
   /^绝了/,
   /^学习了/,
+  // 点评「写作」本身的口吻——用户明确不想看到这类文案
+  /写得(真|太|很|特别|非常|挺|也)?(好|棒|不错|到位|细致|用心|生动)/,
+  /(这段|这一段|文中|正文里|全文)(话)?(写|描述|讲|说|提)/,
+  /(表达|文笔|措辞|条理|排版|结构|逻辑)(很|挺|非常|特别|清晰|流畅|不错)?/,
+  /(文章|正文|全文|内容)(很|挺|非常|特别)?(丰富|充实|完整|精彩|干货)/,
+  /(总结|概括|提炼)(得|一下|到)/,
 ];
 
 const state = {
@@ -260,6 +266,9 @@ function buildMessages(cfg, article, images, retryHint) {
     `- 长度 ${cfg.minLen}-${cfg.maxLen} 个汉字，只写一段，不分行`,
     '- 直接输出评论正文，不要引号、不要前缀、不要解释',
     '- 不能出现"作为AI""这篇文章""楼主""感谢分享"这类说法',
+    '- 不要点评对方写得怎么样：不准出现"写得""这段""文中""文中提到""表达""文笔""条理""排版"',
+    '- 不要复述或概括内容，直接说自己的反应',
+    '- 要像微信评论那样随口一说，可以用"哈哈""真的""羡慕""想去"这类情绪词',
     cfg.emoji ? '- 最多用 1 个 emoji，也可以不用' : '- 不要使用 emoji',
   ].join('\n');
 
@@ -296,7 +305,9 @@ async function generateComment(article, cfg, opts) {
     const hint =
       attempt === 0
         ? ''
-        : '刚才那条太笼统、像模板，请换一个角度：抓住内容里更具体的一个细节来写，语气更像随口说的。';
+        : '刚才那条像在点评了，换个说法：别评价对方写得好不好、也别概括内容，' +
+          '就当自己刚刷到这条，顺口说说你羡慕哪个画面、想起自己去过的什么地方。';
+
     const messages = buildMessages(cfg, article, images, hint);
     if (attempt > 0) messages.push({ role: 'user', content: '注意：不要和这条重复 —— ' + last });
 
@@ -310,7 +321,7 @@ async function generateComment(article, cfg, opts) {
       continue;
     }
     if (isBanned(text)) {
-      log('warn', '生成内容像模板句，重试');
+      log('warn', '生成内容在点评写作或像模板句，重试');
       continue;
     }
     const dup = recent.find((c) => similarity(c, text) > 0.7);
@@ -320,7 +331,8 @@ async function generateComment(article, cfg, opts) {
     }
     return text;
   }
-  return last && last.length >= cfg.minLen ? last : '';
+  // 三次都没过：宁可这条不发，也不把「写得不错」这类文案发出去
+  return '';
 }
 
 /* ------------------------------------------------------------------ */
