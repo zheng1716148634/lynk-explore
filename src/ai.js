@@ -20,10 +20,11 @@ const DATA_DIR = cfg.DATA_DIR;
 const CONFIG_FILE = path.join(DATA_DIR, 'ai-config.json');
 
 const DEFAULTS = {
-  baseUrl: 'https://qingniaocoding.space/v1',
-  apiKey: 'sk-COqOO9Jgi7wNzl8pXiYYdf1EMQh72gHBSX4OHjv21yUvm1OD',
-  model: 'minimax-m3.1-flash',
-  temperature: 0.85,
+  // 写死默认：环境变量 > 这里。Vercel 上配 LYNK_AI_BASE_URL / LYNK_AI_KEY / LYNK_AI_MODEL 可覆盖
+  baseUrl: process.env.LYNK_AI_BASE_URL || 'https://api-cn.routek.ai/v1',
+  apiKey: process.env.LYNK_AI_KEY || 'sk-IL8DwNsmXoVsAQxDHyGdvKzXahrO0AxGTy3nCANMRbJYuvQv',
+  model: process.env.LYNK_AI_MODEL || 'gpt-6.2-sol',
+  temperature: 1.2,
   maxTokens: 300,
   vision: true,
   visionImages: 3,
@@ -39,8 +40,8 @@ const DEFAULTS = {
     '夸人、夸场景、夸生活，不是点评对方写得怎么样。' +
     '不要客套开场，不要提问，不要 @ 人，不要带话题标签。',
 
-  minLen: 15,
-  maxLen: 70,
+  minLen: 65,
+  maxLen: 85,
   emoji: true,
 
   // 运行参数
@@ -193,15 +194,13 @@ function profileView(p) {
 /** 合并默认值后的完整配置（API 三件套取自当前生效的那套） */
 function getConfig() {
   const st = readState();
-  const active = activeProfile(st);
   const cfg = Object.assign({}, DEFAULTS, st);
   delete cfg.profiles;
   delete cfg.activeId;
-  if (active) {
-    cfg.baseUrl = active.baseUrl;
-    cfg.apiKey = active.apiKey;
-    cfg.model = active.model;
-  }
+  // API 三件套固定用写死的默认（或环境变量），不再被页面保存的配置覆盖
+  cfg.baseUrl = DEFAULTS.baseUrl;
+  cfg.apiKey = DEFAULTS.apiKey;
+  cfg.model = DEFAULTS.model;
   for (const k of ['temperature']) cfg[k] = clamp(Number(cfg[k]), 0, 2, DEFAULTS[k]);
   for (const k of ['minLen', 'maxLen', 'maxPerRun', 'visionImages']) {
     cfg[k] = Math.max(0, Math.round(Number(cfg[k]) || DEFAULTS[k]));

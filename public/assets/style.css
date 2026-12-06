@@ -3964,6 +3964,46 @@ a,
   color: var(--text-3);
 }
 
+/* AI 配置弹层：只读展示 */
+.ai-cfg-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+
+.ai-cfg-k {
+  flex: none;
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.ai-cfg-v {
+  color: var(--text);
+  word-break: break-all;
+  text-align: right;
+}
+
+.ai-cfg-text {
+  margin-top: 12px;
+}
+
+.ai-cfg-copy {
+  margin: 6px 0 0;
+  padding: 10px 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font-size: 12.5px;
+  line-height: 1.75;
+  color: var(--text-2);
+  user-select: text;
+  -webkit-user-select: text;
+}
+
 /* 回复框：由单行改为可自增高文本域，AI 生成的整条文案要能一眼看全 */
 .reply-bar .field-inline {
   height: auto;
