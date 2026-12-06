@@ -400,9 +400,7 @@ async function handle(req, res) {
 
   // 页面
   if (pathname === '/' || pathname === '/index.html') {
-    const cookies = sessions.parseCookies(req);
-    const session = sessions.get(cookies.lx_sid);
-    res.writeHead(302, { location: session ? '/list' : '/login' });
+    res.writeHead(302, { location: '/list' });
     return res.end();
   }
   if (PAGES[pathname]) return sendFile(res, path.join(PUBLIC_DIR, PAGES[pathname]));

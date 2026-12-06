@@ -22,29 +22,30 @@
 
   /* ---------- 顶部用户区 ---------- */
   async function initUser() {
+    let r = null;
     try {
-      const r = await api('/api/auth/me');
-      if (!r.loggedIn) {
-        location.replace('/login');
-        return false;
-      }
-      const u = r.user || {};
-      userBox.innerHTML =
-        '<span>' + esc(u.displayName || '领克用户') + '</span>' +
-        (u.avatarUrl
-          ? '<img src="' + esc(img(u.avatarUrl)) + '" alt="" />'
-          : '<span class="avatar avatar-txt">' + esc((u.displayName || '领').slice(0, 1)) + '</span>') +
-        '<button id="sessBtn" class="sess-pill" aria-label="登录态检测">检测中…</button>' +
-        '<button id="logoutBtn" class="feed-logout">退出</button>';
-      document.getElementById('logoutBtn').addEventListener('click', async () => {
-        await api('/api/auth/logout', { method: 'POST', body: {} });
-        location.replace('/login');
-      });
-      return true;
+      r = await api('/api/auth/me');
     } catch (e) {
-      location.replace('/login');
+      r = null;
+    }
+    if (!r || !r.loggedIn) {
+      // 未登录不再强制跳转，允许匿名浏览信息流；点赞/评论等操作会在使用时提示登录
+      userBox.innerHTML = '<a href="/login" class="feed-logout">去登录</a>';
       return false;
     }
+    const u = r.user || {};
+    userBox.innerHTML =
+      '<span>' + esc(u.displayName || '领克用户') + '</span>' +
+      (u.avatarUrl
+        ? '<img src="' + esc(img(u.avatarUrl)) + '" alt="" />'
+        : '<span class="avatar avatar-txt">' + esc((u.displayName || '领').slice(0, 1)) + '</span>') +
+      '<button id="sessBtn" class="sess-pill" aria-label="登录态检测">检测中…</button>' +
+      '<button id="logoutBtn" class="feed-logout">退出</button>';
+    document.getElementById('logoutBtn').addEventListener('click', async () => {
+      await api('/api/auth/logout', { method: 'POST', body: {} });
+      location.replace('/login');
+    });
+    return true;
   }
 
   /* ---------- 登录态指示灯 ---------- */
@@ -459,8 +460,7 @@
   }
 
   (async function boot() {
-    const ok = await initUser();
-    if (!ok) return;
+    await initUser(); // 未登录也继续，允许匿名浏览
     const sessBtn = document.getElementById('sessBtn');
     if (sessBtn) sessBtn.addEventListener('click', () => checkSession(true));
     checkSession(false); // 后台静默检测一次，状态灯点亮

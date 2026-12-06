@@ -20,9 +20,9 @@ const DATA_DIR = cfg.DATA_DIR;
 const CONFIG_FILE = path.join(DATA_DIR, 'ai-config.json');
 
 const DEFAULTS = {
-  baseUrl: 'https://api.openai.com/v1',
-  apiKey: '',
-  model: '',
+  baseUrl: 'https://qingniaocoding.space/v1',
+  apiKey: 'sk-COqOO9Jgi7wNzl8pXiYYdf1EMQh72gHBSX4OHjv21yUvm1OD',
+  model: 'minimax-m3.1-flash',
   temperature: 0.85,
   maxTokens: 300,
   vision: true,

@@ -9,8 +9,11 @@
   const commentTotal = document.getElementById('commentTotal');
   const loadMoreBtn = document.getElementById('loadMoreComment');
   const replyInput = document.getElementById('replyInput');
-  const sendBtn = document.getElementById('sendBtn');
-  const aiBtn = document.getElementById('aiBtn');
+  const copyTextBtn = document.getElementById('copyTextBtn');
+  const genBtn = document.getElementById('genBtn');
+  const openAppBtn = document.getElementById('openAppBtn');
+  const copyBtn = document.getElementById('copyBtn');
+  const aiCfgBtn = document.getElementById('aiCfgBtn');
   const replyBar = document.getElementById('replyBar');
 
   const state = {
@@ -22,8 +25,6 @@
     loading: false,
     hasMore: false,
     comments: [],
-    replyTo: null,
-    sending: false,
     aiLoading: false,
   };
 
@@ -133,8 +134,7 @@
       : '';
 
     return (
-      '<div class="comment" data-id="' + esc(c.commentId) + '" data-name="' + esc(c.creatorName) +
-      '" data-created="' + esc(c.createdOn) + '" data-logical="' + esc(c.logicalParentId) + '">' +
+      '<div class="comment" data-id="' + esc(c.commentId) + '">' +
       (c.avatarUrl ? '<img class="avatar" src="' + esc(img(c.avatarUrl)) + '" alt="" loading="lazy" />'
         : '<span class="avatar avatar-txt">' + esc((c.creatorName || '·').slice(0, 1)) + '</span>') +
       '<div class="comment-main">' +
@@ -142,7 +142,6 @@
       '<div class="comment-text">' + replyTo + esc(c.content) + '</div>' +
       '<div class="comment-foot">' +
       '<span>' + esc(relTime(c.createdOn)) + '</span>' +
-      '<button data-act="reply">回复</button>' +
       del +
       '</div>' +
       subHtml +
@@ -163,10 +162,6 @@
     const btn = e.target.closest('button[data-act]');
     const item = e.target.closest('.comment');
     if (!item) return;
-    const commentId = item.dataset.id;
-    const name = item.dataset.name;
-    const created = item.dataset.created;
-    const logical = item.dataset.logical;
 
     if (btn && btn.dataset.act === 'del') {
       if (!confirm('确认删除此评论？')) return;
@@ -185,17 +180,6 @@
       }
       return;
     }
-
-    // 回复
-    state.replyTo = {
-      displayParentId: commentId,
-      logicalParentId: logical && logical !== '0' ? logical : commentId,
-      name: name,
-      createdOn: created,
-    };
-    replyInput.placeholder = '回复 @' + name;
-    replyInput.focus();
-    replyBar.classList.add('replying');
   });
 
   async function loadComments(reset) {
@@ -225,14 +209,14 @@
   loadMoreBtn.addEventListener('click', () => loadComments(false));
 
   /* ------------------------------------------------------------------ */
-  /* 发送评论                                                             */
+  /* 复制评论（页面只管产出文案，发送去领克 App 手动完成）                    */
   /* ------------------------------------------------------------------ */
 
-  /* 输入框随内容自增高：AI 生成的整条文案要一眼看全，上限屏高 38% */
+  /* 输入框随内容自增高：AI 生成的整条文案要一眼看全，上限屏高 56% */
   function autoGrow() {
-    const max = Math.round(window.innerHeight * 0.38);
+    const max = Math.round(window.innerHeight * 0.56);
     replyInput.style.height = 'auto';
-    const need = replyInput.scrollHeight;
+    const need = Math.max(replyInput.scrollHeight, 84);
     replyInput.style.height = Math.min(need, max) + 'px';
     replyInput.style.overflowY = need > max ? 'auto' : 'hidden';
 
@@ -241,87 +225,48 @@
     if (shell) {
       shell.style.setProperty('--reply-space', replyBar.offsetHeight + 22 + 'px');
     }
+    // AI 配置悬浮球跟着停在回复栏上方
+    const fab = document.getElementById('aiFab');
+    if (fab) fab.style.bottom = replyBar.offsetHeight + 14 + 'px';
+  }
+
+  /** 写剪贴板：安全上下文走 clipboard API，老内核 / http 局域网退回隐藏域选中复制 */
+  async function copyToClipboard(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return;
+    }
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    ta.remove();
   }
 
   replyInput.addEventListener('input', () => {
     autoGrow();
-    sendBtn.disabled = !replyInput.value.trim() || state.sending;
+    copyTextBtn.disabled = !replyInput.value.trim();
   });
 
-  replyInput.addEventListener('focus', () => {
-    autoGrow();
-    if (!state.loggedIn) {
-      toast('登录后才能参与评论');
-      replyInput.blur();
-      setTimeout(() => location.assign('/login'), 700);
-    }
-  });
+  replyInput.addEventListener('focus', autoGrow);
 
-  replyInput.addEventListener('blur', () => {
-    if (!replyInput.value.trim()) {
-      state.replyTo = null;
-      replyInput.placeholder = '留下你的精彩回复';
-      replyBar.classList.remove('replying');
-      autoGrow();
-    }
-  });
-
-  async function send() {
+  async function copyGenerated() {
     const content = replyInput.value.trim();
-    if (!content || state.sending) return;
-    if (!state.loggedIn) {
-      toast('请先登录后再评论');
-      setTimeout(() => location.assign('/login'), 800);
-      return;
-    }
-
-    state.sending = true;
-    sendBtn.disabled = true;
-    sendBtn.textContent = '发送中';
-
+    if (!content) return;
     try {
-      const body = { relaCode: id, content };
-      if (state.replyTo) {
-        body.displayParentId = state.replyTo.displayParentId;
-        body.logicalParentId = state.replyTo.logicalParentId;
-        body.targetCreatedOn = state.replyTo.createdOn;
-      }
-      await api('/api/explore/comment', { method: 'POST', body });
-
-      toast('评论成功');
-      replyInput.value = '';
-      replyInput.placeholder = '留下你的精彩回复';
-      replyBar.classList.remove('replying');
-      autoGrow();
-      state.replyTo = null;
-
-      if (state.article) {
-        state.article.commentCount = (state.article.commentCount || 0) + 1;
-      }
-      await loadComments(true);
-      scrollToCommentSection();
-    } catch (err) {
-      toast(err.message);
-      if (err.code === 'user-not-login' || err.code === 'user-login-invalid-expired') {
-        setTimeout(() => location.assign('/login'), 1200);
-      }
-    } finally {
-      state.sending = false;
-      sendBtn.textContent = '发送';
-      sendBtn.disabled = !replyInput.value.trim();
+      await copyToClipboard(content);
+      toast('文案已复制，去领克 App 这篇文章的评论区粘贴发送');
+    } catch (_) {
+      toast('复制失败，请长按输入框手动全选复制');
     }
   }
 
-  sendBtn.addEventListener('click', send);
-  replyInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.isComposing && !e.shiftKey) {
-      e.preventDefault();
-      send();
-    }
-  });
+  copyTextBtn.addEventListener('click', copyGenerated);
 
   /* ------------------------------------------------------------------ */
-  /* AI 生成评论（只生成填入，发送由人手动点击）                            */
+  /* AI 生成评论（只生成填入，发送由人去 App 手动完成）                      */
   /* ------------------------------------------------------------------ */
 
   async function aiGenerate() {
@@ -330,9 +275,9 @@
     if (replyInput.value.trim() && !confirm('输入框已有内容，重新生成会覆盖它，继续？')) return;
 
     state.aiLoading = true;
-    aiBtn.disabled = true;
-    const oldLabel = aiBtn.innerHTML;
-    aiBtn.textContent = '生成中…';
+    genBtn.disabled = true;
+    const oldLabel = genBtn.innerHTML;
+    genBtn.textContent = '生成中…';
     replyInput.placeholder = 'AI 正在阅读本文并撰写评论…';
 
     try {
@@ -343,30 +288,114 @@
       replyInput.value = text;
       replyInput.dispatchEvent(new Event('input'));
       autoGrow();
-      replyInput.placeholder = '留下你的精彩回复';
-      replyInput.focus();
-      autoGrow();
-      toast('已生成，确认内容后自己点「发送」');
+      replyInput.placeholder = 'AI 生成的评论会填在这里，点「复制」拿去领克 App 发';
+      toast('已生成，点右侧「复制」拿去 App 粘贴发送');
     } catch (err) {
-      replyInput.placeholder = '留下你的精彩回复';
+      replyInput.placeholder = 'AI 生成的评论会填在这里，点「复制」拿去领克 App 发';
       if (err.code === 'ai.noKey' || err.code === 'ai.noModel') {
-        toast('还没配置 AI，请先到「AI 配置」页填写接口和模型');
+        // 没配过就地把配置面板拉起来，省得用户自己去找入口
+        toast('还没配置 AI，填一下接口和模型');
+        setTimeout(() => window.LXAiConfig && window.LXAiConfig.open(), 500);
       } else {
         toast(err.message);
       }
     } finally {
       state.aiLoading = false;
-      aiBtn.disabled = false;
-      aiBtn.innerHTML = oldLabel;
+      genBtn.disabled = false;
+      genBtn.innerHTML = oldLabel;
     }
   }
 
-  aiBtn.addEventListener('click', aiGenerate);
+  genBtn.addEventListener('click', aiGenerate);
 
-  function scrollToCommentSection() {
-    const y = commentSection.getBoundingClientRect().top + window.scrollY - 56;
-    window.scrollTo({ top: y, behavior: 'smooth' });
+  /* 复制链接 / 打开 App                                                  */
+  /* ------------------------------------------------------------------ */
+
+  /**
+   * 官方 App 分享这篇文章时的两个地址（取自官方 article bundle）：
+   * - scheme：lynkco://wx/?routeUrl=... 直接唤起领克 App 进文章详情
+   * - 分享 H5 页：任何手机浏览器都能打开，页面里的「打开App」引导用 isShare 里的 scheme
+   */
+  function articleShareLinks() {
+    const scheme =
+      'lynkco://wx/?routeUrl=/pages/exploration/article/index.js?id=' + encodeURIComponent(id);
+    const sharePage =
+      'https://app.lynkco.com/app-h5/dist/web/pages/exploration/article/index.html?id=' +
+      encodeURIComponent(id) +
+      '&isShare=' + encodeURIComponent(scheme);
+    return { scheme, sharePage };
   }
+
+  async function copyLink() {
+    const { sharePage } = articleShareLinks();
+    try {
+      await copyToClipboard(sharePage);
+      toast('已复制领克 App 的分享链接，任何手机打开都能看这篇');
+    } catch (_) {
+      toast('复制失败，可长按地址栏手动复制');
+    }
+  }
+
+  copyBtn.addEventListener('click', copyLink);
+
+  function openApp() {
+    const { scheme } = articleShareLinks();
+    let left = false;
+    const onHide = () => { left = true; };
+    document.addEventListener('visibilitychange', onHide);
+    setTimeout(() => {
+      document.removeEventListener('visibilitychange', onHide);
+      // 2.5s 后页面还在前台，说明 App 没接住这个 scheme
+      if (!left && document.visibilityState === 'visible') {
+        toast('没跳过去？确认这台手机装了领克 App，或改用「复制链接」');
+      }
+    }, 2500);
+    location.href = scheme;
+  }
+
+  openAppBtn.addEventListener('click', openApp);
+
+  aiCfgBtn.addEventListener('click', () => {
+    if (window.LXAiConfig) window.LXAiConfig.open();
+  });
+
+  /* ---------------- AI 配置悬浮球 ---------------- */
+  const aiFab = document.getElementById('aiFab');
+  const aiFabDot = document.getElementById('aiFabDot');
+
+  async function refreshAiFab() {
+    if (!aiFab) return;
+    try {
+      const r = await api('/api/auto/config');
+      const c = (r && r.config) || {};
+      const ready = Boolean(c.hasKey && c.model);
+      aiFab.classList.toggle('ok', ready);
+      if (aiFabDot) {
+        aiFabDot.classList.toggle('ok', ready);
+        aiFabDot.classList.toggle('warn', !ready && Boolean(c.baseUrl || c.model));
+      }
+    } catch (_) {}
+  }
+
+  if (aiFab) {
+    let observing = false;
+    aiFab.addEventListener('click', () => {
+      if (!window.LXAiConfig) return;
+      window.LXAiConfig.open();
+      // 面板关闭（保存或取消）后刷新状态灯
+      if (!observing) {
+        const mask = document.getElementById('aiCfgMask');
+        if (mask) {
+          observing = true;
+          new MutationObserver(() => {
+            if (mask.hidden) refreshAiFab();
+          }).observe(mask, { attributes: true, attributeFilter: ['hidden'] });
+        }
+      }
+    });
+    refreshAiFab();
+  }
+
   function scrollToBottom() {
     window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
   }
@@ -376,6 +405,9 @@
   /* ------------------------------------------------------------------ */
 
   (async function boot() {
+    // 先把底部操作栏的实际高度量出来，页面留白才不会被压住
+    autoGrow();
+
     if (!id) {
       articleRoot.innerHTML = '<div class="error-box">缺少内容 id，请从列表页进入</div>';
       return;
@@ -388,7 +420,6 @@
     } catch (_) {
       state.loggedIn = false;
     }
-    replyInput.placeholder = state.loggedIn ? '留下你的精彩回复' : '登录后可参与评论';
 
     try {
       const r = await api('/api/explore/article?id=' + encodeURIComponent(id));
