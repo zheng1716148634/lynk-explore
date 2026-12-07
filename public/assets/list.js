@@ -16,9 +16,60 @@
     mode: 'feed', // feed=推荐信息流 / square=广场
     sort: 'hot',  // 广场排序：hot 热门 / new 最新（与官方一致默认热门）
     topics: [], topicsRendered: false,
+    items: [],    // 已加载的原始条目，用于返回时还原列表
   };
   let seq = 0; // 请求序号：reset 后丢弃过期响应，避免旧数据混进新列表
   let cooldownUntil = 0; // 请求失败后的冷却时间，避免滚动时持续重试
+
+  /* ---------- 返回恢复缓存 ----------
+     详情页返回时页面会整体重载（服务器对 HTML 是 no-cache），这里把已加载的
+     信息流与滚动位置存进 sessionStorage：TTL 内返回直接还原，不再刷新。 */
+  const CACHE_KEY = 'lx.listCache';
+  const SCROLL_KEY = 'lx.listScroll';
+  const CACHE_TTL = 10 * 60 * 1000;
+  let cachedTabs = null;
+
+  function readCache() {
+    try {
+      const c = JSON.parse(sessionStorage.getItem(CACHE_KEY) || 'null');
+      if (!c || !Array.isArray(c.items) || !Array.isArray(c.tabs)) return null;
+      if (Date.now() - c.at > CACHE_TTL) return null;
+      return c;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function writeCache() {
+    try {
+      sessionStorage.setItem(CACHE_KEY, JSON.stringify({
+        at: Date.now(),
+        tab: state.tab, mode: state.mode, sort: state.sort,
+        pageNo: state.pageNo, hasMore: state.hasMore, total: state.total,
+        topics: state.topics, topicsRendered: state.topicsRendered,
+        tabs: cachedTabs, items: state.items,
+      }));
+    } catch (e) { /* 存储满或隐私模式：缓存尽力而为 */ }
+  }
+
+  function clearListCache() {
+    try { sessionStorage.removeItem(CACHE_KEY); } catch (e) {}
+  }
+
+  function saveScroll(y) {
+    try { sessionStorage.setItem(SCROLL_KEY, JSON.stringify({ y: y, at: Date.now() })); } catch (e) {}
+  }
+
+  function restoreScroll() {
+    let s = null;
+    try { s = JSON.parse(sessionStorage.getItem(SCROLL_KEY) || 'null'); } catch (e) {}
+    if (!s || Date.now() - s.at > CACHE_TTL || s.y <= 0) return;
+    const apply = () => window.scrollTo(0, s.y);
+    apply();
+    // 懒加载图片补齐高度后再校正两次，防止落点漂移
+    setTimeout(apply, 150);
+    setTimeout(apply, 500);
+  }
 
   /* ---------- 顶部用户区 ---------- */
   async function initUser() {
@@ -144,6 +195,39 @@
   }
 
   /* ---------- 栏目 ---------- */
+  function renderTabs(tabs) {
+    tabsEl.innerHTML = tabs
+      .map(
+        (t) =>
+          '<button class="tab' + (t.pageCode === state.tab ? ' active' : '') + '" data-code="' +
+          esc(t.pageCode) + '">' + esc(t.name) + '</button>'
+      )
+      .join('');
+  }
+
+  function bindTabs() {
+    tabsEl.addEventListener('click', (e) => {
+      const btn = e.target.closest('.tab');
+      if (!btn) return;
+      const code = btn.dataset.code;
+      if (code === state.tab) {
+        // 再点当前栏目 = 手动刷新（返回还原后唯一的主动刷新入口）
+        clearListCache();
+        reset();
+        loadMore();
+        return;
+      }
+      [...tabsEl.children].forEach((t) => t.classList.toggle('active', t === btn));
+      state.tab = code;
+      state.mode = code === SQUARE_CODE ? 'square' : 'feed';
+      // 排序切换条只在广场下显示；切栏目时恢复默认热门
+      squareNav.hidden = state.mode !== 'square';
+      [...squareNav.children].forEach((b) => b.classList.toggle('active', b.dataset.sort === state.sort));
+      reset();
+      loadMore();
+    });
+  }
+
   async function initTabs() {
     try {
       const r = await api('/api/explore/tabs');
@@ -153,29 +237,8 @@
       if (!tabs.length) throw new Error('empty');
       const def = tabs.find((t) => t.isDefault) || tabs[0];
       state.tab = def.pageCode;
-
-      tabsEl.innerHTML = tabs
-        .map(
-          (t) =>
-            '<button class="tab' + (t.pageCode === state.tab ? ' active' : '') + '" data-code="' +
-            esc(t.pageCode) + '">' + esc(t.name) + '</button>'
-        )
-        .join('');
-
-      tabsEl.addEventListener('click', (e) => {
-        const btn = e.target.closest('.tab');
-        if (!btn) return;
-        const code = btn.dataset.code;
-        if (code === state.tab) return;
-        [...tabsEl.children].forEach((t) => t.classList.toggle('active', t === btn));
-        state.tab = code;
-        state.mode = code === SQUARE_CODE ? 'square' : 'feed';
-        // 排序切换条只在广场下显示；切栏目时恢复默认热门
-        squareNav.hidden = state.mode !== 'square';
-        [...squareNav.children].forEach((b) => b.classList.toggle('active', b.dataset.sort === state.sort));
-        reset();
-        loadMore();
-      });
+      cachedTabs = tabs;
+      renderTabs(tabs);
     } catch (e) {
       tabsEl.innerHTML = '<button class="tab active">推荐</button>';
     }
@@ -333,8 +396,17 @@
     state.total = 0;
     state.loading = false;
     state.topicsRendered = false;
+    state.items = [];
     feedEl.innerHTML = skeleton(4);
     endEl.textContent = '加载中…';
+  }
+
+  function updateEnd() {
+    endEl.textContent = state.hasMore
+      ? '上滑加载更多'
+      : state.mode === 'square'
+        ? '已经到底了'
+        : '已经到底了 · 共 ' + state.total + ' 条';
   }
 
   async function loadMore() {
@@ -376,15 +448,13 @@
       }
       state.hasMore = hasMore;
       state.pageNo += 1;
+      state.items = state.items.concat(list);
+      writeCache();
 
       if (!feedEl.children.length) {
         feedEl.innerHTML = '<div class="empty">还没有内容</div>';
       }
-      endEl.textContent = state.hasMore
-        ? '上滑加载更多'
-        : state.mode === 'square'
-          ? '已经到底了'
-          : '已经到底了 · 共 ' + state.total + ' 条';
+      updateEnd();
     } catch (err) {
       if (mySeq !== seq) return;
       if (state.pageNo === 1) feedEl.innerHTML = '';
@@ -398,6 +468,33 @@
         if (document.documentElement.scrollHeight > beforeHeight) checkMore();
       }
     }
+  }
+
+  /** 用缓存还原列表：不请求信息流接口，直接重渲染已加载条目并回到原滚动位置 */
+  function restoreFromCache(c) {
+    cachedTabs = c.tabs;
+    state.tab = c.tab;
+    state.mode = c.mode;
+    state.sort = c.sort;
+    state.items = c.items;
+    state.pageNo = c.pageNo;
+    state.hasMore = c.hasMore;
+    state.total = c.total;
+    state.topics = c.topics || [];
+    renderTabs(c.tabs);
+    squareNav.hidden = state.mode !== 'square';
+    [...squareNav.children].forEach((b) => b.classList.toggle('active', b.dataset.sort === state.sort));
+    feedEl.innerHTML = (state.mode === 'square' ? state.items.map(squareCardHtml) : state.items.map(cardHtml)).join('');
+    if (state.mode === 'square' && c.topicsRendered && state.topics.length) {
+      feedEl.insertAdjacentHTML('afterbegin', topicStripHtml(state.topics));
+      state.topicsRendered = true;
+      bindTopicStrip();
+    }
+    if (!feedEl.children.length) {
+      feedEl.innerHTML = '<div class="empty">还没有内容</div>';
+    }
+    updateEnd();
+    restoreScroll();
   }
 
   /* ---------- 滚动加载 ---------- */
@@ -440,7 +537,14 @@
 
     // 惯性滚动时 IntersectionObserver 回调不够及时，用 scroll 兜底
     let raf = 0;
+    let saveTick = 0;
     const onScroll = () => {
+      if (!saveTick) {
+        saveTick = setTimeout(() => {
+          saveTick = 0;
+          saveScroll(window.scrollY || document.documentElement.scrollTop || 0);
+        }, 300);
+      }
       if (raf) return;
       raf = requestAnimationFrame(() => {
         raf = 0;
@@ -449,6 +553,9 @@
     };
     window.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('resize', onScroll);
+    // 离开页面前（点卡片进详情）补存一次，防止最后一次节流写入还没落
+    window.addEventListener('pagehide', () =>
+      saveScroll(window.scrollY || document.documentElement.scrollTop || 0));
 
     // 兜底：点击底部提示也能继续加载
     endEl.addEventListener('click', () => {
@@ -464,6 +571,14 @@
     const sessBtn = document.getElementById('sessBtn');
     if (sessBtn) sessBtn.addEventListener('click', () => checkSession(true));
     checkSession(false); // 后台静默检测一次，状态灯点亮
+    bindTabs();
+    const c = readCache();
+    if (c) {
+      // 从详情页返回：还原上次加载的列表与滚动位置，不重新拉取信息流
+      restoreFromCache(c);
+      bindScroll();
+      return;
+    }
     await initTabs();
     reset();
     loadMore();

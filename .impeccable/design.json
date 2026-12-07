@@ -1,0 +1,169 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-07T00:00:00+08:00",
+  "title": "Design System: 领克·领地 复刻版（液态玻璃 · 深色）",
+  "extensions": {
+    "colorMeta": {
+      "brand": {
+        "role": "primary",
+        "displayName": "领克红",
+        "canonical": "#e8354e",
+        "tonalRamp": ["#3a0710", "#6e0f1d", "#a3162b", "#cf1f38", "#e8354e", "#f0647a", "#f796a6", "#fbc8d0"]
+      },
+      "page": {
+        "role": "neutral",
+        "displayName": "夜底",
+        "canonical": "#05070c",
+        "tonalRamp": ["#05070c", "#0a0e16", "#141a26", "#232c3d", "#3d495e", "#6b7689", "#a9b1c0", "#f2f5fa"]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "白雾薄膜",
+        "canonical": "rgba(255, 255, 255, 0.055)",
+        "tonalRamp": ["rgba(255,255,255,0.03)", "rgba(255,255,255,0.045)", "rgba(255,255,255,0.055)", "rgba(255,255,255,0.07)", "rgba(255,255,255,0.085)", "rgba(255,255,255,0.105)", "rgba(255,255,255,0.13)", "rgba(255,255,255,0.16)"]
+      },
+      "text": {
+        "role": "neutral",
+        "displayName": "霜白正文",
+        "canonical": "#f2f5fa",
+        "tonalRamp": ["#1a1e26", "#333a47", "#576274", "#8b94a5", "#b4bccb", "#d6dbe5", "#f2f5fa", "#ffffff"]
+      }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display", "purpose": "登录页大标题，全站仅两处。" },
+      "headline": { "displayName": "Headline", "purpose": "页面标题与文章标题（22–24px / 700）。" },
+      "title": { "displayName": "Title", "purpose": "卡片与区块标题（15–16px / 700）。" },
+      "body": { "displayName": "Body", "purpose": "界面通用文字（15px / 1.6）。" },
+      "reading": { "displayName": "Reading", "purpose": "文章正文专用（16.5px / 1.9）。" },
+      "label": { "displayName": "Label", "purpose": "meta、chip、按钮、tab（11–12px / 500–600）。" }
+    },
+    "shadows": [
+      { "name": "shadow-shell", "value": "0 0 0 1px rgba(255,255,255,0.05), 0 40px 80px rgba(0,0,0,0.55)", "purpose": "桌面预览时 App 壳的悬浮投影。" },
+      { "name": "shadow-card", "value": "0 6px 20px rgba(0,0,0,0.28)", "purpose": "磨砂卡片标准抬升，叠加顶缘 inset 0 1px 0 rgba(255,255,255,0.07)。" },
+      { "name": "shadow-pop", "value": "0 24px 60px rgba(0,0,0,0.55)", "purpose": "弹层、toast、sheet 的最高抬升。" },
+      { "name": "chrome-edge", "value": "inset 0 1px 0 rgba(255,255,255,0.12), inset 0 -1px 0 rgba(255,255,255,0.05), 0 10px 30px rgba(0,0,0,0.35)", "purpose": "真玻璃 chrome 的镜面上下缘 + 抬升影；底部 dock 投影方向翻转为 0 -12px 36px。" },
+      { "name": "seal-glow", "value": "0 0 12px rgba(230,0,45,0.45)", "purpose": "正文末尾红印与 FAB 的红色辉光，仅限 ≤8px 的点。" }
+    ],
+    "motion": [
+      { "name": "glass-settle", "value": "480ms cubic-bezier(0.22, 1, 0.36, 1); from { opacity:0; filter:blur(8px); transform:translateY(10px) scale(0.985) }", "purpose": "签名入场：卡片从远处对焦落定，前四张 20/60/100/140ms 级联；正文 560ms。" },
+      { "name": "ambient-drift", "value": "26s ease-in-out infinite alternate; translate3d(0,0,0) → translate3d(-3%,2%,0)", "purpose": "body::before 环境光晕的缓慢游移，全站唯一环境动效。" },
+      { "name": "press", "value": "transform scale(0.985), 0.15–0.16s ease", "purpose": "按钮与卡片按下反馈。" },
+      { "name": "reduced-motion", "value": "@media (prefers-reduced-motion: reduce) 全局 animation-duration 0.01ms + 光晕/入场动画关停", "purpose": "动效兜底。" }
+    ],
+    "breakpoints": [
+      { "name": "shell-max", "value": "480px" },
+      { "name": "no-blur-fallback", "value": "@supports not ((backdrop-filter: blur(2px)) or (-webkit-backdrop-filter: blur(2px))) → chrome 变 rgba(12,16,26,0.94)、弹层变 #161b28" }
+    ],
+    "glassRecipe": {
+      "value": "saturate(180%) blur(26px)",
+      "purpose": "--glass-blur：chrome / toast / sheet 的统一模糊配方。"
+    }
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "唯一高饱和红主操作，胶囊形，一屏至多一颗。",
+      "html": "<button class=\"ds-btn-primary\">发布</button>",
+      "css": ".ds-btn-primary { display:inline-flex; align-items:center; justify-content:center; gap:6px; height:46px; padding:0 22px; border:0; border-radius:999px; background:var(--brand,#e8354e); color:#fff; font:600 16px/1 -apple-system,'PingFang SC','Microsoft YaHei',sans-serif; box-shadow:0 1px 2px rgba(0,0,0,.32); cursor:pointer; transition:transform .15s ease, background .2s ease; } .ds-btn-primary:hover { filter:brightness(1.06); } .ds-btn-primary:active { background:var(--brand-press,#c9203a); transform:scale(.985); } .ds-btn-primary:focus-visible { outline:2px solid var(--brand-line,rgba(232,53,78,.42)); outline-offset:2px; }"
+    },
+    {
+      "name": "Ghost Button",
+      "kind": "button",
+      "refersTo": "button-ghost",
+      "description": "次级操作：白雾薄膜底 + 玻璃线描边。",
+      "html": "<button class=\"ds-btn-ghost\">取消</button>",
+      "css": ".ds-btn-ghost { display:inline-flex; align-items:center; justify-content:center; height:46px; padding:0 22px; border-radius:999px; background:var(--surface-2,rgba(255,255,255,.085)); color:var(--text,#f2f5fa); border:1px solid var(--line,rgba(255,255,255,.09)); font:600 16px/1 -apple-system,'PingFang SC','Microsoft YaHei',sans-serif; box-shadow:inset 0 1px 0 rgba(255,255,255,.08); cursor:pointer; transition:background .2s ease, transform .15s ease; } .ds-btn-ghost:hover { background:var(--surface-3,rgba(255,255,255,.13)); } .ds-btn-ghost:active { transform:scale(.985); }"
+    },
+    {
+      "name": "Glass Feed Card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "列表卡片：磨砂薄膜面板 + 顶缘镜面高光 + 左置封面，入场 glass-settle。",
+      "html": "<a class=\"ds-card\"><span class=\"ds-card-cover\"></span><span class=\"ds-card-main\"><b>夜玻璃上的一方红印</b><span class=\"ds-card-desc\">内容从玻璃下滚过时被折射提饱和。</span><span class=\"ds-card-meta\">车主 · 2小时前</span></span></a>",
+      "css": ".ds-card { display:flex; flex-direction:row; align-items:stretch; gap:12px; padding:12px; border-radius:var(--r-lg,20px); background:var(--surface,rgba(255,255,255,.055)); border:1px solid var(--line,rgba(255,255,255,.09)); box-shadow:inset 0 1px 0 rgba(255,255,255,.07), 0 6px 20px rgba(0,0,0,.28); color:var(--text,#f2f5fa); font-family:-apple-system,'PingFang SC',sans-serif; text-decoration:none; transition:background .16s ease, transform .16s ease; animation:ds-settle 480ms cubic-bezier(.22,1,.36,1) both; } .ds-card:active { background:var(--surface-2,rgba(255,255,255,.085)); transform:scale(.985); } .ds-card-cover { order:-1; width:112px; height:80px; flex:0 0 auto; border-radius:var(--r-md,14px); border:1px solid var(--line-2,rgba(255,255,255,.14)); background:linear-gradient(140deg,rgba(56,88,176,.5),rgba(168,40,72,.3)); } .ds-card-main { display:flex; flex-direction:column; min-width:0; flex:1; } .ds-card-main b { font-size:15px; font-weight:700; line-height:1.45; letter-spacing:-.005em; } .ds-card-desc { margin-top:5px; font-size:12px; line-height:1.6; color:var(--text-2,rgba(242,245,250,.74)); } .ds-card-meta { margin-top:auto; padding-top:8px; font-size:11px; color:var(--text-3,rgba(242,245,250,.56)); } @keyframes ds-settle { from { opacity:0; filter:blur(8px); transform:translateY(10px) scale(.985); } to { opacity:1; filter:blur(0); transform:none; } }"
+    },
+    {
+      "name": "Chrome Top Bar",
+      "kind": "nav",
+      "refersTo": "nav-chrome",
+      "description": "真玻璃镀铬条：backdrop-filter 折射滚过的内容，上缘镜面高光。",
+      "html": "<header class=\"ds-chrome\"><b>广场</b><span class=\"ds-chrome-ai\">AI</span></header>",
+      "css": ".ds-chrome { display:flex; align-items:center; justify-content:space-between; padding:14px 16px; background:var(--chrome-bg,rgba(14,18,28,.62)); -webkit-backdrop-filter:saturate(180%) blur(26px); backdrop-filter:saturate(180%) blur(26px); box-shadow:inset 0 1px 0 rgba(255,255,255,.12), inset 0 -1px 0 rgba(255,255,255,.05), 0 10px 30px rgba(0,0,0,.35); color:var(--text,#f2f5fa); font:700 22px/1.2 -apple-system,'PingFang SC',sans-serif; letter-spacing:-.015em; } .ds-chrome-ai { border-radius:999px; padding:5px 12px; background:var(--brand-soft,rgba(232,53,78,.14)); border:1px solid var(--brand-line,rgba(232,53,78,.42)); color:var(--brand-ink,#ff6b7d); font:600 12px/1 sans-serif; letter-spacing:0; }"
+    },
+    {
+      "name": "Pill Chip / Sort Tab",
+      "kind": "chip",
+      "refersTo": "chip",
+      "description": "胶囊筛选件；选中态换成红色柔光胶囊。",
+      "html": "<span class=\"ds-chip\">最新</span><span class=\"ds-chip ds-chip-on\">热门</span>",
+      "css": ".ds-chip { display:inline-flex; align-items:center; padding:6px 14px; border-radius:999px; background:var(--surface,rgba(255,255,255,.055)); border:1px solid var(--line,rgba(255,255,255,.09)); color:var(--text-2,rgba(242,245,250,.74)); font:500 13px/1 -apple-system,'PingFang SC',sans-serif; transition:all .18s ease; } .ds-chip-on { color:var(--brand-ink,#ff6b7d); font-weight:600; background:var(--brand-soft,rgba(232,53,78,.14)); border-color:var(--brand-line,rgba(232,53,78,.42)); box-shadow:inset 0 1px 0 rgba(255,255,255,.08); }"
+    },
+    {
+      "name": "Glass Field",
+      "kind": "input",
+      "refersTo": "field",
+      "description": "输入行：玻璃胶囊盒，聚焦时红色柔光环。",
+      "html": "<label class=\"ds-field\"><span class=\"ds-field-p\">+86</span><input placeholder=\"手机号\" /></label>",
+      "css": ".ds-field { display:flex; align-items:center; gap:12px; height:54px; padding:0 14px; border-radius:var(--r-md,14px); background:var(--surface,rgba(255,255,255,.055)); border:1px solid var(--line-2,rgba(255,255,255,.14)); box-shadow:inset 0 1px 0 rgba(255,255,255,.05); transition:border-color .18s ease, box-shadow .18s ease; } .ds-field:focus-within { border-color:var(--brand-line,rgba(232,53,78,.42)); box-shadow:0 0 0 3px var(--brand-soft,rgba(232,53,78,.14)), inset 0 1px 0 rgba(255,255,255,.05); } .ds-field-p { color:var(--text-2,rgba(242,245,250,.74)); font:600 15px/1 sans-serif; } .ds-field input { flex:1; min-width:0; border:0; background:transparent; color:var(--text,#f2f5fa); font-size:15px; outline:none; } .ds-field input::placeholder { color:var(--text-3,rgba(242,245,250,.56)); }"
+    },
+    {
+      "name": "Bottom Sheet",
+      "kind": "custom",
+      "refersTo": "sheet",
+      "description": "弹层：sheet 底 + 大扩散影 + 顶部圆角，真模糊。",
+      "html": "<div class=\"ds-sheet\"><div class=\"ds-sheet-grip\"></div><b>AI 配置</b><p class=\"ds-sheet-note\">深底上的磨砂玻璃面板。</p></div>",
+      "css": ".ds-sheet { width:100%; max-width:480px; padding:10px 18px calc(20px + env(safe-area-inset-bottom,0px)); border-radius:var(--r-lg,20px) var(--r-lg,20px) 0 0; background:var(--sheet-bg,rgba(18,23,34,.72)); -webkit-backdrop-filter:saturate(180%) blur(26px); backdrop-filter:saturate(180%) blur(26px); border-top:1px solid var(--line-2,rgba(255,255,255,.14)); box-shadow:0 -10px 34px rgba(0,0,0,.32), inset 0 1px 0 rgba(255,255,255,.12); color:var(--text,#f2f5fa); font-family:-apple-system,'PingFang SC',sans-serif; } .ds-sheet b { display:block; margin-top:10px; font-size:15px; font-weight:700; letter-spacing:-.005em; } .ds-sheet-grip { width:36px; height:4px; margin:0 auto; border-radius:999px; background:var(--line-3,rgba(255,255,255,.24)); } .ds-sheet-note { margin:8px 0 0; font-size:12.5px; color:var(--text-3,rgba(242,245,250,.56)); }"
+    },
+    {
+      "name": "Toast",
+      "kind": "custom",
+      "refersTo": null,
+      "description": "玻璃 toast：小圆角 + 模糊 + pop 影 + 镜面上缘。",
+      "html": "<div class=\"ds-toast\">已发布</div>",
+      "css": ".ds-toast { display:inline-block; padding:10px 16px; border-radius:var(--r-md,14px); background:var(--toast-bg,rgba(38,44,58,.82)); border:1px solid var(--toast-line,rgba(255,255,255,.14)); box-shadow:0 24px 60px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.12); -webkit-backdrop-filter:saturate(180%) blur(26px); backdrop-filter:saturate(180%) blur(26px); color:var(--text,#f2f5fa); font:500 13px/1.45 -apple-system,'PingFang SC',sans-serif; text-align:center; }"
+    },
+    {
+      "name": "Red Seal",
+      "kind": "custom",
+      "refersTo": null,
+      "description": "签名组件：正文末尾的发光红印点，世界里的「完成」仪式。",
+      "html": "<span class=\"ds-seal\"></span>",
+      "css": ".ds-seal { display:block; width:8px; height:8px; border-radius:50%; margin:34px auto 4px; background:var(--brand,#e8354e); box-shadow:0 0 12px var(--brand-glow,rgba(230,0,45,.45)); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "夜玻璃上的一方红印（The Red Seal on Night Glass）",
+    "overview": "整个界面是一间深夜的玻璃工坊：衬底是近黑的深石墨蓝，其下永远游移着一层缓慢到几乎察觉不到的冷色环境光晕——玻璃之下必须有东西可折射。所有会滚过内容的面是真玻璃（backdrop-filter 折射提饱和），内容卡片是磨砂薄膜。领克红是唯一的高饱和色，只做点睛，正文末尾落一颗发光红印。深度不靠描边，靠投影与顶缘镜面高光。字体全部系统无衬线，标题靠 700 字重与紧字距立起来。",
+    "keyCharacteristics": [
+      "深空石墨底 + 常驻环境光晕（全站唯一环境动效）",
+      "两层玻璃：真模糊 chrome 与不模糊 surface 薄膜",
+      "领克红唯一高饱和，小面积点睛，正文末尾一方发光红印",
+      "深度 = 投影 + 顶缘镜面高光，不是边框",
+      "连续圆角（10/14/20/28）+ 全胶囊控件"
+    ],
+    "rules": [
+      { "name": "The One Red Rule", "body": "领克红是画面里唯一的高饱和色，任何一屏占比 ≤10%。想要强调，先想字重与透明度阶梯，最后才轮到红。", "section": "colors" },
+      { "name": "The Light-Source Rule", "body": "红色允许发光（brand-glow），但只允许出现在 ≤8px 的点上。大面积红色光晕是缺陷不是氛围。", "section": "colors" },
+      { "name": "The Weight-not-Typeface Rule", "body": "层级只允许用字重与紧字距表达；宋体、衬线、宽字距属于已替换的旧世界。", "section": "typography" },
+      { "name": "The Mirror Edge Rule", "body": "每一层抬起的面顶缘必有一道 inset 0 1px 0 白色高光（.05–.12 随层级递增）。没有高光的玻璃是塑料。", "section": "elevation" },
+      { "name": "The Refraction Rule", "body": "用 backdrop-filter 的面必须有东西可折射：环境光晕永远不关；不支持模糊时按 @supports 兜底把玻璃变实。", "section": "elevation" },
+      { "name": "The Blur-Budget Rule", "body": "真模糊只留给固定 chrome、弹层和 toast；滚动列表里的卡片不做逐卡模糊。", "section": "elevation" }
+    ],
+    "dos": [
+      "Do 让新面先选材质档位：固定工具条走 chrome（真模糊），内容容器走 surface 薄膜，弹层走 sheet + pop 影。",
+      "Do 用文字透明度阶梯（.74/.56/.48）和字重拉开层级，红色只留给一次主操作。",
+      "Do 每个抬起的面补顶缘内高光（inset 0 1px 0 rgba(255,255,255,.06–.12)）。",
+      "Do 新列表入场复用 glass-settle 的模糊收拢配方；prefers-reduced-motion 下动效全部关停。",
+      "Do 正文对比度 ≥4.5:1、次要文字 ≥3:1；触控目标 ≥44px。"
+    ],
+    "donts": [
+      "Don't 大面积填充领克红或引入第二种高饱和色。",
+      "Don't 恢复宋体/衬线字体或宽字距装饰（public/assets/fonts/*.woff2 已无引用）。",
+      "Don't 用灰色实线做边框；分隔线永远是白色半透玻璃线。",
+      "Don't 给滚动列表里的每张卡片加 backdrop-filter。",
+      "Don't 用 overflow-x: hidden 包裹 sticky 头（用 overflow-x: clip）。"
+    ]
+  }
+}

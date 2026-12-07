@@ -277,6 +277,8 @@
     try {
       const r = await doPublish({ content, topics: state.topics, images: state.images });
       toast('发布成功 🎉');
+      // 发布成功后作废列表页的返回恢复缓存，保证回列表能看到新内容
+      try { sessionStorage.removeItem('lx.listCache'); } catch (_) {}
       // 官方发布成功后跳「我的发布」；这里回到广场看新动态
       setTimeout(() => {
         location.href = r.dynamicId
