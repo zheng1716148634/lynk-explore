@@ -3217,10 +3217,36 @@ details.advanced textarea::placeholder {
   color: var(--text-3);
   line-height: 1.7;
 }
-.pub-bar {
-  gap: 10px;
+/* 注意：后文玻璃层把 .reply-bar 改成了纵向（column），
+   会让复制按钮的 flex:1 把高度基准压成 0。这里用双类名提高优先级覆盖回横向。 */
+.reply-bar.pub-bar {
   display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  gap: 10px;
+}
+
+/* 复制文案主按钮：通栏加大，带图标 */
+.pub-copy-btn {
+  flex: 1;
+  height: 54px;
+  display: inline-flex;
   align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  border-radius: 14px;
+  box-shadow: 0 6px 18px rgba(232, 53, 78, 0.35);
+}
+.pub-copy-btn svg {
+  width: 20px;
+  height: 20px;
+}
+.pub-copy-btn:disabled {
+  box-shadow: none;
+  opacity: 0.45;
 }
 
 /* =========================================================================

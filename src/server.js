@@ -2,6 +2,7 @@
 
 const http = require('http');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { URL } = require('url');
 
@@ -447,6 +448,16 @@ if (require.main === module) {
     console.log('  本地地址： http://localhost:' + cfg.PORT);
     console.log('  登录页：   http://localhost:' + cfg.PORT + '/login');
     console.log('  列表页：   http://localhost:' + cfg.PORT + '/list');
+    // 局域网地址：手机连同一 Wi-Fi 可直接访问调试
+    const lan = [];
+    for (const addrs of Object.values(os.networkInterfaces())) {
+      for (const a of addrs || []) {
+        if (a.family === 'IPv4' && !a.internal) lan.push(a.address);
+      }
+    }
+    for (const ip of lan) {
+      console.log('  手机调试： http://' + ip + ':' + cfg.PORT + '/list');
+    }
     if (LIVE_RELOAD) {
       console.log('  改 public/ 会直接刷页面；改 src/ 会重启进程（--watch），页面自动重连');
     }

@@ -21,26 +21,32 @@ const CONFIG_FILE = path.join(DATA_DIR, 'ai-config.json');
 
 const DEFAULTS = {
   // 写死默认：环境变量 > 这里。Vercel 上配 LYNK_AI_BASE_URL / LYNK_AI_KEY / LYNK_AI_MODEL 可覆盖
-  baseUrl: process.env.LYNK_AI_BASE_URL || 'https://api-cn.routek.ai/v1',
-  apiKey: process.env.LYNK_AI_KEY || 'sk-IL8DwNsmXoVsAQxDHyGdvKzXahrO0AxGTy3nCANMRbJYuvQv',
-  model: process.env.LYNK_AI_MODEL || 'gpt-6.2-sol',
+  // baseUrl: process.env.LYNK_AI_BASE_URL || 'https://api-cn.routek.ai/v1',
+  baseUrl: process.env.LYNK_AI_BASE_URL || 'https://birdman.us.ci/v1',
+  // apiKey: process.env.LYNK_AI_KEY || 'sk-IL8DwNsmXoVsAQxDHyGdvKzXahrO0AxGTy3nCANMRbJYuvQv',
+  apiKey: process.env.LYNK_AI_KEY || 'sk-L6woIm3YzHX9stF11zgGFOhbZ4IWxI9kmrTrFhxVW2GZNtLW',
+  // model: process.env.LYNK_AI_MODEL || 'gpt-6.2-sol',
+  model: process.env.LYNK_AI_MODEL || 'claude-sonnet-5-5',
   temperature: 1.2,
   maxTokens: 300,
   vision: true,
   visionImages: 3,
 
-  // 人设
+  // 人设（正式稳重，但保留"有具体内容"这个加精核心，避免沦为客套水贴）
   persona:
-    '你是一个真实的车主，很喜欢领克汽车，平时在评论区说话很随和但不会太随便',
-  // 风格约束
+    '你是开了多年领克的资深车主，真心认可这个品牌，平时在车友圈发言稳重、真诚、有见地，' +
+    '评论常被官方选为精华。你不说空话套话，不用网络段子和夸张玩梗，也不像客服那样说场面话。',
+  // 风格约束（精华评论核心：具体细节 + 真实经历共鸣，语气正式）
   style:
-    '就像真车主刷到这条帖子，顺手在评论区留一句话：先替对方高兴（恭喜、羡慕、想去、被种草都行），' +
-    '再落到画面里的 1 个具体东西上——地点、路况、车色、改装、装备、露营、带娃、某个瞬间都可以，' +
-    '顺口说自己的感受或类似经历。出现具体车型就带上这台车。' +
-    '夸人、夸场景、夸生活，不是点评对方写得怎么样。' +
-    '不要客套开场，不要提问，不要 @ 人，不要带话题标签。',
+    '写一条正式、真诚、有内容的评论：先对帖子里的场景表达真实的欣赏或共鸣' +
+    '（恭喜、羡慕、向往都可以），再具体落到画面里的 1 个细节上——' +
+    '地点、路况、车色、改装、装备、露营、带娃、某个瞬间都行，' +
+    '然后自然补充自己的相关经历或用车感受，比如同款车的表现、类似场景的体验；' +
+    '出现具体车型就带上车型名。语气像面对面和车友交流，稳重得体；' +
+    '不说客套话、不堆砌形容词、不用网络梗和夸张的表达；' +
+    '不提问、不 @ 人、不带话题标签。',
 
-  minLen: 65,
+  minLen: 55,
   maxLen: 85,
   emoji: true,
 
@@ -139,16 +145,18 @@ function readState() {
   const has = profiles.some((p) => p.id === raw.activeId);
   st.activeId = has ? raw.activeId : profiles[0] ? profiles[0].id : '';
 
-  // 提示语改版：旧默认文案会引导 AI 去点评「这篇文章哪一块写得好」，这里静默迁移成新文案。
+  // 提示语改版：对齐领克 App「神评加精」的评选口径（够精准、有脑洞、有真实车主味）。
   // 只在「没填」或「还是旧默认原文」时替换，用户自己改过的内容不动。
-  const LEGACY_STYLE_MARKERS = ['要夸这篇文章', '生成一个精华的评论', '不是点评对方写得好不好'];
+  const LEGACY_STYLE_MARKERS = ['要夸这篇文章', '生成一个精华的评论', '不是点评对方写得好不好', '像真车主刷到这条帖子', '先替对方高兴', '能被官方加精的神评，公式', '随手刷到这条帖子'];
   const styleStr = String(st.style || '').trim();
   if (!styleStr || LEGACY_STYLE_MARKERS.some((m) => styleStr.indexOf(m) >= 0)) {
     st.style = DEFAULTS.style;
     migrated = true;
   }
-  // 人设同理：旧默认原文才替换，改过的不动
-  if (!String(st.persona || '').trim() || String(st.persona).trim() === '你是一个真实的车主，很喜欢领克汽车') {
+  // 人设同理：旧默认原文（含各历史版本）才替换，改过的不动
+  const LEGACY_PERSONA_MARKERS = ['你是一个真实的车主，很喜欢领克汽车', '评论正式一点', '开了好几年领克的老车主', '嘴皮子溜'];
+  const personaStr = String(st.persona || '').trim();
+  if (!personaStr || LEGACY_PERSONA_MARKERS.some((m) => personaStr.indexOf(m) >= 0)) {
     st.persona = DEFAULTS.persona;
     migrated = true;
   }
