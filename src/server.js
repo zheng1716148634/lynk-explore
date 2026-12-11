@@ -11,6 +11,7 @@ const sessions = require('./sessions');
 const authRoutes = require('./routes/auth');
 const exploreRoutes = require('./routes/explore');
 const autoRoutes = require('./routes/auto');
+const studioRoutes = require('./routes/studio');
 
 // 静态目录：本地开发是 <repo>/public；Vercel 打包后位置可能变成 /var/task/public，
 // 所以这里按候选路径找一遍（以 login.html 作为标记文件），避免打包后 404。
@@ -162,6 +163,13 @@ const routes = [
   ['POST', '/api/auto/stop', autoRoutes.stop],
   ['GET', '/api/auto/status', autoRoutes.status],
   ['POST', '/api/auto/reset', autoRoutes.reset],
+
+  ['GET', '/api/studio/config', studioRoutes.getConfig],
+  ['POST', '/api/studio/config', studioRoutes.saveConfig],
+  ['POST', '/api/studio/rewrite', studioRoutes.rewrite],
+  ['POST', '/api/studio/gen-image', studioRoutes.genImage],
+  ['GET', '/api/studio/car-images', studioRoutes.carImages],
+  ['POST', '/api/studio/models', studioRoutes.models],
 ];
 
 /* ------------------------------------------------------------------ */
@@ -190,6 +198,7 @@ const PAGES = {
   '/topic': 'topic.html',
   '/publish': 'publish.html',
   '/auto': 'auto.html',
+  '/studio': 'studio.html',
 };
 
 function sendFile(res, filePath) {
@@ -335,6 +344,16 @@ async function handle(req, res) {
 
   // 图片代理
   if (pathname === '/api/img') return imageProxy(query, res);
+
+  // 本地车型参考图（仓库根 assets/img，不进 public/，不随 APK）
+  if (pathname.startsWith('/carimg/')) {
+    const name = path.basename(decodeURIComponent(pathname.slice('/carimg/'.length)));
+    if (!/\.(png|jpe?g|webp)$/i.test(name)) {
+      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+      return res.end('图片不存在');
+    }
+    return sendFile(res, path.join(__dirname, '..', 'assets', 'img', name));
+  }
 
   // 健康检查
   if (pathname === '/api/health') {

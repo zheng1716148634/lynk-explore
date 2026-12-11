@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <title>改写工作台 · 领克领地</title>
+  <meta name="viewport" content="width=1180" />
+  <meta name="theme-color" content="#0a0e16" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230a0e16'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%23e8354e'/%3E%3C/svg%3E" />
+  <script src="/assets/theme.js"></script>
+  <link rel="stylesheet" href="/assets/style.css" />
+  <link rel="stylesheet" href="/assets/studio.css" />
+</head>
+<body class="studio">
+  <header class="studio-top">
+    <div class="st-brand"><span class="dot"></span>领地 · 改写工作台</div>
+    <div class="st-hint" id="stHint">在左侧手机里打开一篇文章，右侧会自动带出内容</div>
+    <a class="st-back" href="/list">← 回到手机</a>
+  </header>
+
+  <main class="studio-grid">
+    <!-- 左：手机预览 -->
+    <section class="studio-phone">
+      <div class="phone-frame">
+        <div class="phone-notch"></div>
+        <iframe id="phone" src="/list" title="手机端预览" referrerpolicy="no-referrer"></iframe>
+      </div>
+      <div class="phone-toolbar">
+        <button id="phoneHome" class="st-btn-ghost">回列表</button>
+        <button id="phoneBack" class="st-btn-ghost">返回</button>
+        <button id="reloadPhone" class="st-btn-ghost">刷新手机</button>
+      </div>
+    </section>
+
+    <!-- 右：工作台 -->
+    <section class="studio-panel">
+      <!-- 原文 -->
+      <div class="panel-card">
+        <div class="pc-head">
+          <h2>原文</h2>
+          <span class="pc-tag" id="srcState">未选择</span>
+        </div>
+        <div class="pc-empty" id="srcEmpty">在左侧手机里点开一篇文章，这里会自动带出标题、正文和图片。</div>
+        <div id="srcBody" hidden>
+          <input id="srcTitle" class="st-input" placeholder="文章标题" />
+          <textarea id="srcText" class="st-area" placeholder="正文"></textarea>
+          <div class="src-imgs" id="srcImgs"></div>
+        </div>
+      </div>
+
+      <!-- 文案列 + 生图列 并排 -->
+      <div class="panel-cols">
+      <div class="col">
+      <!-- 改写 -->
+      <div class="panel-card">
+        <div class="pc-head"><h2>改写提示词</h2></div>
+        <div class="prompt-row">
+          <select id="presetSel" class="st-select"></select>
+          <button id="newPreset" class="st-btn-mini">新建</button>
+          <button id="savePreset" class="st-btn-mini">保存</button>
+          <button id="delPreset" class="st-btn-mini danger">删除</button>
+        </div>
+        <input id="presetName" class="st-input" placeholder="预设名称" />
+        <textarea id="promptText" class="st-area prompt" placeholder="改写提示词（会作为系统指令发给模型）"></textarea>
+        <div class="act-row">
+          <button id="doRewrite" class="st-btn-primary">开始改写</button>
+          <span class="pc-tag" id="rwState"></span>
+        </div>
+        <details class="api-cfg">
+          <summary>API 配置（改写）</summary>
+          <div class="api-grid">
+            <input id="rwApiBase" class="st-input" placeholder="Base URL，如 https://xxx/v1（留空用全局默认）" />
+            <input id="rwApiKey" class="st-input" type="password" placeholder="API Key" autocomplete="off" />
+            <div class="api-model-row">
+              <input id="rwApiModel" class="st-input" placeholder="模型名，可手填" />
+              <select id="rwModelPick" class="st-select model-pick" hidden></select>
+              <button id="rwFetchModels" class="st-btn-mini" type="button">获取模型</button>
+            </div>
+            <div class="api-actions">
+              <span class="api-note" id="rwApiNote"></span>
+              <button id="rwSaveApi" class="st-btn-mini primary" type="button">保存配置</button>
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <!-- 结果 -->
+      <div class="panel-card">
+        <div class="pc-head">
+          <h2>改写结果</h2>
+          <button id="copyOut" class="st-btn-mini">复制全文</button>
+        </div>
+        <textarea id="outText" class="st-area out" placeholder="改写后的文章会出现在这里，可继续编辑后复制去领克 App 发布"></textarea>
+      </div>
+
+      </div><!-- /文案列 -->
+
+      <div class="col">
+      <!-- 生图 -->
+      <div class="panel-card">
+        <div class="pc-head">
+          <h2>参考生图</h2>
+          <span class="pc-tag" id="carCount"></span>
+        </div>
+        <div class="car-cap">我的车型（可多选，勾选后作为参考图一起喂给模型）</div>
+        <div class="car-gallery" id="carGallery"></div>
+        <div class="ig-ref" id="igRef">未选参考图 —— 点原文缩略图或勾选上方车型图（也可直接纯提示词生图）</div>
+        <textarea id="igPrompt" class="st-area" placeholder="描述你想生成的新图，例如：同一场景换成清晨海边、领克08停在礁石旁、电影感光影"></textarea>
+        <details class="api-cfg">
+          <summary>API 配置（生图）</summary>
+          <div class="api-grid">
+            <input id="igApiBase" class="st-input" placeholder="Base URL，如 https://xxx/v1（留空用全局默认）" />
+            <input id="igApiKey" class="st-input" type="password" placeholder="API Key" autocomplete="off" />
+            <div class="api-model-row">
+              <input id="igApiModel" class="st-input" placeholder="生图模型，可手填" />
+              <select id="igModelPick" class="st-select model-pick" hidden></select>
+              <button id="igFetchModels" class="st-btn-mini" type="button">获取模型</button>
+            </div>
+            <div class="api-actions">
+              <span class="api-note" id="igApiNote"></span>
+              <button id="igSaveApi" class="st-btn-mini primary" type="button">保存配置</button>
+            </div>
+          </div>
+        </details>
+        <div class="ig-ctrl">
+          <select id="igSize" class="st-select">
+            <option value="1024x1024">方图 1024×1024</option>
+            <option value="1024x1536">竖图 1024×1536</option>
+            <option value="1536x1024">横图 1536×1024</option>
+          </select>
+          <button id="doGen" class="st-btn-primary">生成图片</button>
+        </div>
+        <div class="ig-out" id="igOut"></div>
+      </div>
+      </div><!-- /生图列 -->
+      </div><!-- /panel-cols -->
+    </section>
+  </main>
+
+  <!-- 大图查看层 -->
+  <div class="lightbox" id="lightbox" hidden>
+    <button class="lb-close" id="lbClose" aria-label="关闭">✕</button>
+    <img id="lbImg" alt="大图" />
+    <div class="lb-cap" id="lbCap"></div>
+  </div>
+
+  <script src="/assets/app.js"></script>
+  <script src="/assets/studio.js"></script>
+</body>
+</html>

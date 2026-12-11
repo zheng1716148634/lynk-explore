@@ -518,6 +518,86 @@ async function imageToDataUrl(url, maxBytes) {
   return fetchImageAsDataUrl(url, maxBytes);
 }
 
+/** 把远程图片取成 Buffer（供生图接口当参考图上传） */
+async function imageToBuffer(url, maxBytes) {
+  const d = await imageToDataUrl(url, maxBytes || 6 * 1024 * 1024);
+  if (!d) return null;
+  const comma = d.indexOf(',');
+  if (comma < 0) return null;
+  try {
+    return Buffer.from(d.slice(comma + 1), 'base64');
+  } catch (_) {
+    return null;
+  }
+}
+
+/**
+ * 参考图生新图 / 纯提示词生图（OpenAI 兼容 images 接口）
+ * 有参考图走 /images/edits（multipart），否则走 /images/generations（JSON）。
+ * 兼容返回 b64_json 或 url 两种形态，统一尽量转成 data URL。
+ * @param {{prompt:string, model?:string, size?:string, refImageBuffers?:Buffer[]}} o
+ */
+async function generateImage(o) {
+  const cfg = getConfig();
+  const opts = o || {};
+  // opts.api = { baseUrl, apiKey, model }：工作台自带的生图中转配置，缺省回落到全局默认
+  const api = opts.api || {};
+  const baseUrl = String(api.baseUrl || '').trim() || cfg.baseUrl;
+  const apiKey = String(api.apiKey || '').trim() || cfg.apiKey;
+  if (!apiKey) {
+    const e = new Error('还没有配置 API Key，请在「API 配置」里填写');
+    e.code = 'ai.noKey';
+    throw e;
+  }
+  const prompt = String(opts.prompt || '').trim();
+  if (!prompt) {
+    const e = new Error('请填写生图提示词');
+    e.code = 'ai.image.prompt';
+    throw e;
+  }
+  const model = String(opts.model || api.model || 'gpt-image-1').trim();
+  const size = String(opts.size || '1024x1024').trim();
+
+  const refs = (opts.refImageBuffers || []).filter((x) => x && x.length);
+  let json;
+  if (refs.length) {
+    const form = new FormData();
+    form.append('model', model);
+    form.append('prompt', prompt);
+    form.append('size', size);
+    // 单图用 image（dall-e-2 习惯），多图用 image[]（gpt-image-1 习惯）
+    const field = refs.length > 1 ? 'image[]' : 'image';
+    refs.forEach((buf, i) => form.append(field, new Blob([buf], { type: 'image/png' }), 'reference-' + i + '.png'));
+    json = await requestJson(
+      joinUrl(baseUrl, 'images/edits'),
+      { method: 'POST', headers: { authorization: 'Bearer ' + apiKey }, body: form },
+      180000
+    );
+  } else {
+    json = await requestJson(
+      joinUrl(baseUrl, 'images/generations'),
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer ' + apiKey },
+        body: JSON.stringify({ model, prompt, size, n: 1 }),
+      },
+      180000
+    );
+  }
+
+  const item = (json && json.data && json.data[0]) || {};
+  const b64 = item.b64_json || '';
+  const url = item.url || '';
+  if (b64) return { dataUrl: 'data:image/png;base64,' + b64 };
+  if (url) {
+    const asData = await fetchImageAsDataUrl(url, 8 * 1024 * 1024);
+    return asData ? { dataUrl: asData } : { url };
+  }
+  const e = new Error('生图接口没有返回图片数据，请确认模型支持图片生成');
+  e.code = 'ai.image.empty';
+  throw e;
+}
+
 /**
  * 调一次对话
  * @param {Array} messages OpenAI 格式消息
@@ -525,28 +605,33 @@ async function imageToDataUrl(url, maxBytes) {
  */
 async function chat(messages, opts) {
   const cfg = getConfig();
-  if (!cfg.apiKey) {
-    const e = new Error('还没有配置 API Key，请先到「AI 配置」里填写');
+  const o = opts || {};
+  // opts.api = { baseUrl, apiKey, model }：工作台自带的中转配置，缺省回落到全局默认
+  const api = o.api || {};
+  const baseUrl = String(api.baseUrl || '').trim() || cfg.baseUrl;
+  const apiKey = String(api.apiKey || '').trim() || cfg.apiKey;
+  const model = String(api.model || '').trim() || cfg.model;
+  if (!apiKey) {
+    const e = new Error('还没有配置 API Key，请在「API 配置」里填写');
     e.code = 'ai.noKey';
     throw e;
   }
-  if (!cfg.model) {
+  if (!model) {
     const e = new Error('还没有选择模型');
     e.code = 'ai.noModel';
     throw e;
   }
 
-  const o = opts || {};
   const json = await requestJson(
-    joinUrl(cfg.baseUrl, 'chat/completions'),
+    joinUrl(baseUrl, 'chat/completions'),
     {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
-        authorization: 'Bearer ' + cfg.apiKey,
+        authorization: 'Bearer ' + apiKey,
       },
       body: JSON.stringify({
-        model: cfg.model,
+        model,
         messages,
         temperature: typeof o.temperature === 'number' ? o.temperature : cfg.temperature,
         max_tokens: o.maxTokens || cfg.maxTokens,
@@ -576,6 +661,8 @@ module.exports = {
   deleteProfile,
   listModels,
   chat,
+  generateImage,
+  imageToBuffer,
   imageToDataUrl,
   maskKey,
   normalizeBaseUrl,
