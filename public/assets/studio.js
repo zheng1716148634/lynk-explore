@@ -64,10 +64,13 @@
   const lightbox = document.getElementById('lightbox');
   const lbImg = document.getElementById('lbImg');
   const lbCap = document.getElementById('lbCap');
+  const lbDownload = document.getElementById('lbDownload');
 
-  function openLightbox(src, cap) {
+  function openLightbox(src, cap, fileName) {
     lbImg.src = src;
     lbCap.textContent = cap || '';
+    lbDownload.href = src;
+    lbDownload.download = fileName || (cap || 'image') + '.jpg';
     lightbox.hidden = false;
   }
   function closeLightbox() {
@@ -174,12 +177,20 @@
     refImage = '';
     refImageDims = '';
     srcImgs.innerHTML = urls
-      .map((u) => '<div class="src-img" data-src="' + esc(u) + '"><img src="' + esc(img(u)) + '" alt="" loading="lazy" /><span class="ref-badge">参考</span><button class="zoom-btn" type="button" title="查看大图">⤢</button></div>')
+      .map((u, i) => '<div class="src-img" data-src="' + esc(u) + '" data-i="' + i + '"><img src="' + esc(img(u)) + '" alt="" loading="lazy" /><span class="ref-badge">参考</span><button class="zoom-btn" type="button" title="查看大图">⤢</button><button class="dl-btn" type="button" title="下载图片">⤓</button></div>')
       .join('');
     srcImgs.querySelectorAll('.zoom-btn').forEach((z) => {
       z.addEventListener('click', (e) => {
         e.stopPropagation();
-        openLightbox(z.parentElement.querySelector('img').src, '文章原图');
+        const tile = z.parentElement;
+        openLightbox(tile.querySelector('img').src, '文章原图 ' + (+tile.dataset.i + 1), articleFileName(urls[+tile.dataset.i], +tile.dataset.i));
+      });
+    });
+    srcImgs.querySelectorAll('.dl-btn').forEach((z) => {
+      z.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const tile = z.parentElement;
+        downloadProxied(tile.querySelector('img').src, articleFileName(urls[+tile.dataset.i], +tile.dataset.i));
       });
     });
     srcImgs.querySelectorAll('.src-img').forEach((el) => {
@@ -197,6 +208,31 @@
       });
     });
     updateRefSummary();
+  }
+
+  /* ---------------- 图片下载 ---------------- */
+
+  function articleFileName(url, i) {
+    const m = String(url || '').match(/\.(jpe?g|png|webp|gif)(\?|$)/i);
+    return 'article-' + (i + 1) + '.' + (m ? m[1].toLowerCase().replace('jpeg', 'jpg') : 'jpg');
+  }
+
+  // 走同源代理取 blob 再触发下载，保证文件名可控、远程站防盗链也不影响
+  async function downloadProxied(src, name) {
+    try {
+      const resp = await fetch(src);
+      const blob = await resp.blob();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      toast('已下载 ' + name);
+    } catch (e) {
+      toast('下载失败：' + e.message);
+    }
   }
 
   // 按文章原图的真实宽高比，自动选最接近的生图尺寸档位
@@ -224,7 +260,8 @@
       carGallery.querySelectorAll('.zoom-btn').forEach((z) => {
         z.addEventListener('click', (e) => {
           e.stopPropagation();
-          openLightbox(z.parentElement.querySelector('img').src, '车型图 · ' + z.parentElement.querySelector('.car-name').textContent);
+          const cn = z.parentElement.querySelector('.car-name').textContent;
+          openLightbox(z.parentElement.querySelector('img').src, '车型图 · ' + cn, cn + '.png');
         });
       });
       carGallery.querySelectorAll('.car-item').forEach((el) => {
@@ -487,7 +524,7 @@
         '<a href="' + esc(src) + '" download="lynk-generated.png">下载</a>' +
         '<button type="button">复制图</button>' +
         '</div>';
-      slot.querySelector('img').addEventListener('click', () => openLightbox(src, '生成图 · ' + prompt.slice(0, 40)));
+      slot.querySelector('img').addEventListener('click', () => openLightbox(src, '生成图 · ' + prompt.slice(0, 40), 'generated-' + Date.now() + '.png'));
       slot.querySelector('button').addEventListener('click', async () => {
         try {
           const blob = await (await fetch(src)).blob();
