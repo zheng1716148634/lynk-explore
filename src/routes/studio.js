@@ -261,4 +261,14 @@ async function genImage(ctx) {
   }
 }
 
-module.exports = { getConfig, saveConfig, rewrite, genImage, carImages, models };
+/**
+ * 供「写文章 / 话题文案」复用：服务端已保存（或代码默认）的对话 API 三件套。
+ * 首页把 API 配置存在浏览器，服务端唯一可靠的对话配置就是这里。
+ */
+function chatApi() {
+  const a = read().chatApi;
+  if (!a || !a.apiKey || !a.model) return null;
+  return { baseUrl: a.baseUrl, apiKey: a.apiKey, model: a.model };
+}
+
+module.exports = { getConfig, saveConfig, rewrite, genImage, carImages, models, chatApi };

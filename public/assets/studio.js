@@ -1,6 +1,6 @@
 /* 改写工作台（桌面端）逻辑 */
 (function () {
-  const { api, toast, img, esc } = window.LX;
+  const { api, toast, img, esc, dropdown } = window.LX;
 
   const phone = document.getElementById('phone');
   const stHint = document.getElementById('stHint');
@@ -31,7 +31,6 @@
       fetch: document.getElementById('rwFetchModels'),
       save: document.getElementById('rwSaveApi'),
       note: document.getElementById('rwApiNote'),
-      pick: document.getElementById('rwModelPick'),
     },
     image: {
       base: document.getElementById('igApiBase'),
@@ -40,7 +39,6 @@
       fetch: document.getElementById('igFetchModels'),
       save: document.getElementById('igSaveApi'),
       note: document.getElementById('igApiNote'),
-      pick: document.getElementById('igModelPick'),
     },
   };
 
@@ -333,10 +331,8 @@
   function bindApiForm(which) {
     const el = apiEls[which];
 
-    // 下拉选中后填回模型输入框（输入框仍是最终生效值，可继续手改）
-    el.pick.addEventListener('change', () => {
-      if (el.pick.value) el.model.value = el.pick.value;
-    });
+    // 模型框挂可点开的下拉候选：获取模型后点输入框就能选
+    el.picker = dropdown(el.model);
 
     el.fetch.addEventListener('click', async () => {
       el.fetch.disabled = true;
@@ -356,11 +352,9 @@
           el.note.textContent = '这个中转站没有返回任何模型，可直接手填模型名';
           return;
         }
-        el.pick.innerHTML =
-          '<option value="">从列表选择…</option>' +
-          names.map((m) => '<option value="' + esc(m) + '">' + esc(m) + '</option>').join('');
-        el.pick.hidden = false;
-        el.note.textContent = '拿到 ' + names.length + ' 个模型，点下拉选择或继续手填';
+        el.picker.setItems(names);
+        el.picker.open();
+        el.note.textContent = '拿到 ' + names.length + ' 个模型，点模型框选择或继续手填';
       } catch (e) {
         el.note.textContent = '拉取模型失败：' + e.message;
       } finally {

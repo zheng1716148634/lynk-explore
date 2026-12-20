@@ -45,11 +45,4 @@ module.exports = {
 
   PORT: Number(process.env.PORT || 5180),
 
-  // 浏览器辅助登录使用的官方登录页
-  OFFICIAL_LOGIN_PAGE: 'https://h5.lynkco.com/app-h5/dist/web/pages/login/',
-  // 登录浏览器最长等待时间（毫秒）
-  BROWSER_LOGIN_TIMEOUT: 5 * 60 * 1000,
-
-  // 会话有效期（毫秒）：7 天
-  SESSION_TTL: 7 * 24 * 60 * 60 * 1000,
 };

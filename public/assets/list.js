@@ -71,128 +71,7 @@
     setTimeout(apply, 500);
   }
 
-  /* ---------- 顶部用户区 ---------- */
-  async function initUser() {
-    let r = null;
-    try {
-      r = await api('/api/auth/me');
-    } catch (e) {
-      r = null;
-    }
-    if (!r || !r.loggedIn) {
-      // 未登录不再强制跳转，允许匿名浏览信息流；点赞/评论等操作会在使用时提示登录
-      userBox.innerHTML = '<a href="/login" class="feed-logout">去登录</a>';
-      return false;
-    }
-    const u = r.user || {};
-    userBox.innerHTML =
-      '<span>' + esc(u.displayName || '领克用户') + '</span>' +
-      (u.avatarUrl
-        ? '<img src="' + esc(img(u.avatarUrl)) + '" alt="" />'
-        : '<span class="avatar avatar-txt">' + esc((u.displayName || '领').slice(0, 1)) + '</span>') +
-      '<button id="sessBtn" class="sess-pill" aria-label="登录态检测">检测中…</button>' +
-      '<button id="logoutBtn" class="feed-logout">退出</button>';
-    document.getElementById('logoutBtn').addEventListener('click', async () => {
-      await api('/api/auth/logout', { method: 'POST', body: {} });
-      location.replace('/login');
-    });
-    return true;
-  }
-
-  /* ---------- 登录态指示灯 ---------- */
-  // level: ok=绿 / warn=黄(本地会话将到期) / bad=红(token 失效或未登录)
-  function sessLevel(st) {
-    if (!st || !st.loggedIn) return 'bad';
-    if (!st.tokenValid) return 'bad';
-    if (st.session && st.session.remainingMs < 24 * 3600 * 1000) return 'warn';
-    return 'ok';
-  }
-
-  function sessLabel(st) {
-    const lv = sessLevel(st);
-    if (lv === 'bad') return '已失效';
-    if (lv === 'warn') return '将到期';
-    return '正常';
-  }
-
-  async function checkSession(openPanel) {
-    const pill = document.getElementById('sessBtn');
-    if (!pill) return;
-    pill.textContent = '检测中…';
-    pill.className = 'sess-pill';
-    let st;
-    try {
-      st = await api('/api/auth/session-status');
-    } catch (e) {
-      pill.textContent = '检测失败';
-      pill.className = 'sess-pill bad';
-      if (openPanel) sessPanel(null, e.message);
-      return;
-    }
-    const lv = sessLevel(st);
-    pill.textContent = sessLabel(st);
-    pill.className = 'sess-pill ' + lv;
-    if (openPanel) sessPanel(st);
-  }
-
-  /** 登录态详情浮层（点击状态灯弹出） */
-  function sessPanel(st, errMsg) {
-    const old = document.getElementById('sessPanel');
-    if (old) old.remove();
-
-    const row = (k, v, cls) =>
-      '<div class="sp-row"><span class="sp-k">' + k + '</span><span class="sp-v ' + (cls || '') + '">' + v + '</span></div>';
-    let body;
-    if (!st) {
-      body = '<div class="sp-err">' + esc(errMsg || '检测失败') + '</div>';
-    } else if (!st.loggedIn) {
-      body = '<div class="sp-err">本地没有登录会话，请先登录。</div>';
-    } else {
-      const lv = sessLevel(st);
-      const sess = st.session || {};
-      body =
-        row('官方 token 实测', st.tokenValid ? '✔ 有效' : '✖ 已失效', st.tokenValid ? 'good' : 'badg') +
-        (st.tokenValid ? '' : row('失效原因', esc(st.tokenMessage || st.tokenCode || '未知'), 'badg')) +
-        row('登录账号', esc((st.user && st.user.displayName) || '领克用户')) +
-        row('会话创建', LX.fmtDate(sess.createdAt)) +
-        row('最近活跃', LX.fmtDate(sess.updatedAt)) +
-        row('本地会话到期', LX.fmtDate(sess.expiresAt) + '（剩 ' + esc(sess.remainingText || '-') + '）') +
-        row('本次检测', LX.fmtDate(st.checkedAt));
-      if (lv === 'warn') {
-        body += '<div class="sp-note">⚠️ 本地会话不足 24 小时，到期后需要重新登录；官方 token 有效不受此影响。</div>';
-      }
-    }
-    const el = document.createElement('div');
-    el.id = 'sessPanel';
-    el.className = 'sess-panel';
-    el.innerHTML =
-      '<div class="sp-head"><b>登录态</b><button class="sp-close" aria-label="关闭">✕</button></div>' +
-      body +
-      '<div class="sp-actions">' +
-      '<button class="sp-btn" id="spRecheck">重新检测</button>' +
-      '<button class="sp-btn primary" id="spRelogin">重新登录</button>' +
-      '</div>';
-    document.body.appendChild(el);
-
-    el.querySelector('.sp-close').addEventListener('click', () => el.remove());
-    el.querySelector('#spRecheck').addEventListener('click', () => {
-      el.remove();
-      checkSession(true);
-    });
-    el.querySelector('#spRelogin').addEventListener('click', () => {
-      location.href = '/login';
-    });
-    // 点击浮层以外区域关闭
-    setTimeout(() => {
-      const close = (e) => {
-        if (!el.contains(e.target) && e.target !== document.getElementById('sessBtn')) {
-          el.remove();
-          document.removeEventListener('click', close);
-        }
-      };
-      document.addEventListener('click', close);
-    }, 0);
-  }
+  /* 顶部右侧不再展示登录/用户状态 */
 
   /* ---------- 栏目 ---------- */
   function renderTabs(tabs) {
@@ -567,10 +446,9 @@
   }
 
   (async function boot() {
-    await initUser(); // 未登录也继续，允许匿名浏览
-    const sessBtn = document.getElementById('sessBtn');
-    if (sessBtn) sessBtn.addEventListener('click', () => checkSession(true));
-    checkSession(false); // 后台静默检测一次，状态灯点亮
+    // API 配置（localStorage）：首页是唯一能改的地方，右下角悬浮球
+    if (window.LXAPI) window.LXAPI.mount({ mode: 'edit' });
+
     bindTabs();
     const c = readCache();
     if (c) {

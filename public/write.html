@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <title>写文章 · 领克领地</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0a0e16" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230a0e16'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%23e8354e'/%3E%3C/svg%3E" />
+  <script src="/assets/theme.js"></script>
+  <link rel="stylesheet" href="/assets/style.css" />
+</head>
+<body>
+  <div class="app-shell wr-shell">
+    <nav class="article-nav">
+      <button class="nav-btn" id="back" aria-label="返回">‹</button>
+      <strong>写文章</strong>
+      <a class="wr-nav-link" href="/publish">话题文案</a>
+    </nav>
+
+    <main class="wr-main">
+      <div class="wr-intro">
+        按领克社区文章的范式，帮你写好标题、摘要和正文。生成后逐段复制，
+        到领克 App「我要投稿 → 文章」里粘贴，配图与发布由你自己完成。
+      </div>
+
+      <!-- 输入区 -->
+      <section class="wr-card">
+        <label class="wr-label" for="subject">
+          主题 <span class="wr-req">*</span>
+          <button type="button" class="wr-random" id="randomBtn" title="随机生成一个领克07主题">
+            <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="12" height="12" rx="2.5"/><circle cx="5.5" cy="5.5" r=".9" fill="currentColor" stroke="none"/><circle cx="10.5" cy="5.5" r=".9" fill="currentColor" stroke="none"/><circle cx="8" cy="8" r=".9" fill="currentColor" stroke="none"/><circle cx="5.5" cy="10.5" r=".9" fill="currentColor" stroke="none"/><circle cx="10.5" cy="10.5" r=".9" fill="currentColor" stroke="none"/></svg>
+            随机主题
+          </button>
+        </label>
+        <textarea id="subject" class="wr-input wr-subject" rows="2" maxlength="80"
+          placeholder="例如：国庆自驾去青海湖，记录第一次带家人长途旅行；也可点上方「随机主题」"></textarea>
+
+        <label class="wr-label" for="hint">补充说明 <span class="wr-opt">选填</span></label>
+        <textarea id="hint" class="wr-input" rows="2" maxlength="400"
+          placeholder="想写进文章的细节，例如人物、场景、想突出的瞬间"></textarea>
+
+        <label class="wr-label" for="tone">语气倾向 <span class="wr-opt">选填</span></label>
+        <div class="wr-tones" id="tones">
+          <button type="button" class="wr-tone" data-tone="">不限</button>
+          <button type="button" class="wr-tone" data-tone="温暖">温暖</button>
+          <button type="button" class="wr-tone" data-tone="轻松">轻松</button>
+          <button type="button" class="wr-tone" data-tone="文艺">文艺</button>
+          <button type="button" class="wr-tone" data-tone="稳重">稳重</button>
+        </div>
+
+        <label class="wr-label" for="refId">参考文章 <span class="wr-opt">选填</span></label>
+        <input id="refId" class="wr-input wr-ref" type="text" inputmode="numeric"
+          placeholder="粘贴领克文章链接或 id，AI 会学它的口吻（不照抄）" />
+        <details class="wr-ref-help">
+          <summary>怎么拿文章 id？</summary>
+          在领克 App 打开一篇文章，复制链接后，链接里 <code>id=</code> 后面那串数字就是；
+          直接把整条链接粘进来也可以，留空则按内置范式写作。
+        </details>
+
+        <button class="btn btn-primary wr-gen-btn" id="genBtn" type="button">
+          <svg class="i-star" viewBox="0 0 16 16" aria-hidden="true" fill="currentColor"><path d="M8 1.5 9.4 6.6 14.5 8 9.4 9.4 8 14.5 6.6 9.4 1.5 8 6.6 6.6Z"/></svg>
+          <span>生成文章</span>
+        </button>
+      </section>
+
+      <!-- 结果区 -->
+      <section class="wr-result" id="result" hidden>
+        <div class="wr-result-head">
+          <span class="wr-result-title">生成结果</span>
+          <span class="wr-result-sub" id="resultSub">逐段复制，自行配图发布</span>
+        </div>
+
+        <div class="wr-block">
+          <div class="wr-block-head">
+            <span class="wr-block-label">标题</span>
+            <button class="wr-copy" type="button" data-copy="title">复制</button>
+          </div>
+          <div class="wr-block-body" id="outTitle"></div>
+        </div>
+
+        <div class="wr-block">
+          <div class="wr-block-head">
+            <span class="wr-block-label">摘要 <small>1~20 字</small></span>
+            <button class="wr-copy" type="button" data-copy="digest">复制</button>
+          </div>
+          <div class="wr-block-body" id="outDigest"></div>
+        </div>
+
+        <div class="wr-block" id="tagsBlock" hidden>
+          <div class="wr-block-head">
+            <span class="wr-block-label">标签</span>
+            <button class="wr-copy" type="button" data-copy="tags">复制</button>
+          </div>
+          <div class="wr-block-body" id="outTags"></div>
+        </div>
+
+        <div class="wr-block">
+          <div class="wr-block-head">
+            <span class="wr-block-label">正文 <small id="bodyMeta"></small></span>
+            <button class="wr-copy" type="button" data-copy="body">复制</button>
+          </div>
+          <div class="wr-block-body wr-body" id="outBody"></div>
+        </div>
+
+        <div class="wr-notice" id="notice" hidden></div>
+      </section>
+    </main>
+
+    <div class="reply-bar wr-bar" id="bar" hidden>
+      <button class="btn wr-copy-all" id="copyAllBtn" type="button">复制全文（含标题摘要）</button>
+    </div>
+  </div>
+
+  <script src="/assets/app.js"></script>
+  <script src="/assets/api-config.js"></script>
+  <script src="/assets/write.js"></script>
+</body>
+</html>

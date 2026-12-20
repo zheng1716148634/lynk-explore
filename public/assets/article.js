@@ -92,10 +92,6 @@
   }
 
   async function onLike() {
-    if (!state.loggedIn) {
-      toast('登录后才能点赞');
-      return;
-    }
     const a = state.article;
     const next = !a.thumbed;
     const btn = document.getElementById('likeBtn');
@@ -411,14 +407,6 @@
     if (!id) {
       articleRoot.innerHTML = '<div class="error-box">缺少内容 id，请从列表页进入</div>';
       return;
-    }
-
-    try {
-      const me = await api('/api/auth/me');
-      state.loggedIn = Boolean(me.loggedIn);
-      state.me = me.user;
-    } catch (_) {
-      state.loggedIn = false;
     }
 
     try {

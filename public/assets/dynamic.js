@@ -15,7 +15,6 @@
 
   const state = {
     dynamic: null,
-    loggedIn: false,
     me: null,
     pageNo: 1,
     pageSize: 10,
@@ -202,14 +201,6 @@
     sendBtn.disabled = !replyInput.value.trim() || state.sending;
   });
 
-  replyInput.addEventListener('focus', () => {
-    if (!state.loggedIn) {
-      toast('登录后才能参与评论');
-      replyInput.blur();
-      setTimeout(() => location.assign('/login'), 700);
-    }
-  });
-
   replyInput.addEventListener('blur', () => {
     if (!replyInput.value.trim()) {
       state.replyTo = null;
@@ -221,11 +212,6 @@
   async function send() {
     const content = replyInput.value.trim();
     if (!content || state.sending) return;
-    if (!state.loggedIn) {
-      toast('请先登录后再评论');
-      setTimeout(() => location.assign('/login'), 800);
-      return;
-    }
 
     state.sending = true;
     sendBtn.disabled = true;
@@ -260,9 +246,6 @@
       scrollToCommentSection();
     } catch (err) {
       toast(err.message);
-      if (err.code === 'user-not-login' || err.code === 'user-login-invalid-expired') {
-        setTimeout(() => location.assign('/login'), 1200);
-      }
     } finally {
       state.sending = false;
       sendBtn.textContent = '发送';
@@ -295,15 +278,7 @@
       dynamicRoot.innerHTML = '<div class="error-box">缺少动态 id 或来源类型编码，请从广场列表进入</div>';
       return;
     }
-
-    try {
-      const me = await api('/api/auth/me');
-      state.loggedIn = Boolean(me.loggedIn);
-      state.me = me.user;
-    } catch (_) {
-      state.loggedIn = false;
-    }
-    replyInput.placeholder = state.loggedIn ? '留下你的精彩回复' : '登录后可参与评论';
+    replyInput.placeholder = '留下你的精彩回复';
 
     try {
       const r = await api(

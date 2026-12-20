@@ -785,19 +785,6 @@ body.studio {
   padding: 0 14px;
 }
 
-.model-pick {
-  flex: 0 0 auto;
-  width: 190px;
-  height: 44px;
-  margin-top: 0;
-  padding: 0 12px;
-  font-size: 13px;
-}
-
-.model-pick[hidden] {
-  display: none;
-}
-
 .api-actions {
   display: flex;
   align-items: center;

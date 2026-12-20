@@ -205,10 +205,13 @@ function getConfig() {
   const cfg = Object.assign({}, DEFAULTS, st);
   delete cfg.profiles;
   delete cfg.activeId;
-  // API 三件套固定用写死的默认（或环境变量），不再被页面保存的配置覆盖
-  cfg.baseUrl = DEFAULTS.baseUrl;
-  cfg.apiKey = DEFAULTS.apiKey;
-  cfg.model = DEFAULTS.model;
+  // API 三件套优先级：环境变量 > 服务端保存的 active profile > 写死默认。
+  // 之前这里无条件写死 DEFAULTS，导致用户在配置面板保存的 API 永远不生效，
+  // 一直用那套已失效的 key（401）。环境变量存在时仍以环境变量为准（部署场景）。
+  const active = activeProfile(st);
+  if (!process.env.LYNK_AI_BASE_URL && active && active.baseUrl) cfg.baseUrl = active.baseUrl;
+  if (!process.env.LYNK_AI_KEY && active && active.apiKey) cfg.apiKey = active.apiKey;
+  if (!process.env.LYNK_AI_MODEL && active && active.model) cfg.model = active.model;
   for (const k of ['temperature']) cfg[k] = clamp(Number(cfg[k]), 0, 2, DEFAULTS[k]);
   for (const k of ['minLen', 'maxLen', 'maxPerRun', 'visionImages']) {
     cfg[k] = Math.max(0, Math.round(Number(cfg[k]) || DEFAULTS[k]));
@@ -277,41 +280,17 @@ function assertBaseUrl(url) {
 }
 
 /**
- * 保存配置（创作风格 / 运行策略等全局项）
- * 兼容旧调用：patch 里带 baseUrl/apiKey/model 时，同步写进当前这套 API 配置
+ * 保存创作风格 / 运行策略等全局项。
+ * API 三件套已经改由首页写进浏览器 localStorage，这里不再落盘。
  */
 function saveConfig(patch) {
   const st = readState();
   const cur = getConfig();
   const next = Object.assign({}, cur, patch || {});
-  delete next.profiles;
-  delete next.activeId;
-  delete next.apiKeyMasked;
-  delete next.hasKey;
-
-  next.baseUrl = normalizeBaseUrl(next.baseUrl);
-  assertBaseUrl(next.baseUrl);
-
-  if (typeof patch.apiKey === 'string') {
-    const k = patch.apiKey.trim();
-    if (k && !/^\*+$/.test(k) && k.indexOf('****') === -1) next.apiKey = k;
-    else next.apiKey = cur.apiKey;
+  for (const k of ['profiles', 'activeId', 'baseUrl', 'apiKey', 'apiKeyMasked', 'hasKey', 'model']) {
+    delete next[k];
   }
-
   for (const k of SETTING_KEYS) st[k] = next[k];
-
-  let active = activeProfile(st);
-  if (active) {
-    active.baseUrl = next.baseUrl;
-    active.apiKey = next.apiKey;
-    active.model = String(next.model || '').trim();
-    active.updatedAt = Date.now();
-  } else {
-    const p = normalizeProfile({ name: '', baseUrl: next.baseUrl, apiKey: next.apiKey, model: next.model });
-    st.profiles.push(p);
-    st.activeId = p.id;
-  }
-
   persistState(st);
   return publicConfig();
 }
@@ -348,6 +327,17 @@ function saveProfile(input) {
   if (b.activate !== false || !st.activeId) st.activeId = p.id;
   persistState(st);
   return publicConfig();
+}
+
+/**
+ * 取当前生效的那套 API 的明文三件套（供内部服务端调用复用，不返回给前端）
+ * getConfig() 默认已用它；这里供需要显式指定配置的调用方复用。
+ */
+function activeApi() {
+  const st = readState();
+  const p = activeProfile(st);
+  if (!p || !p.apiKey || !p.model) return null;
+  return { baseUrl: p.baseUrl, apiKey: p.apiKey, model: p.model };
 }
 
 /** 切换到某一套配置 */
@@ -598,12 +588,67 @@ async function generateImage(o) {
   throw e;
 }
 
+/** 把 chat 消息转成 Responses API 的 instructions / input 结构 */
+function toResponsesInput(messages) {
+  const sys = [];
+  const input = [];
+  for (const m of messages || []) {
+    const role = m && m.role ? m.role : 'user';
+    const raw = m ? m.content : '';
+    let content;
+    if (Array.isArray(raw)) {
+      content = raw.map((p) => {
+        if (typeof p === 'string') return { type: 'input_text', text: p };
+        if (p && p.type === 'image_url') {
+          const u = typeof p.image_url === 'string' ? p.image_url : (p.image_url && p.image_url.url) || '';
+          return { type: 'input_image', image_url: u };
+        }
+        return { type: 'input_text', text: (p && p.text) || '' };
+      });
+    } else {
+      content = String(raw || '');
+    }
+    if (role === 'system') {
+      sys.push(typeof content === 'string' ? content : content.map((p) => p.text || '').join(''));
+      continue;
+    }
+    input.push({ role: role === 'assistant' ? 'assistant' : 'user', content });
+  }
+  return { instructions: sys.join('\n\n'), input };
+}
+
+/** 从 Responses API 返回里取正文 */
+function extractResponsesText(json) {
+  if (!json) return '';
+  if (typeof json.output_text === 'string' && json.output_text) return json.output_text.trim();
+  const list = json.output || (json.response && json.response.output) || [];
+  const parts = [];
+  for (const item of list) {
+    const content = item && item.content;
+    if (!Array.isArray(content)) continue;
+    for (const c of content) {
+      if (c && (c.type === 'output_text' || c.type === 'text') && typeof c.text === 'string') parts.push(c.text);
+    }
+  }
+  return parts.join('').trim();
+}
+
+/** 服务端是否在提示「chat/completions 已停用，请改用 Responses API」 */
+function wantsResponses(err) {
+  const text = String((err && err.message) || '') + ' ' + String((err && err.detail) || '');
+  if (!/responses/i.test(text)) return false;
+  if (/(停用|禁用|不支持|不再|请改用|改用|关闭|disabled|deprecated|not supported|unsupported|no longer|use the responses)/i.test(text)) {
+    return true;
+  }
+  return err && (err.status === 404 || err.status === 410 || err.status === 501);
+}
+
 /**
  * 调一次对话
  * @param {Array} messages OpenAI 格式消息
  * @param {object} [opts] { maxTokens, temperature }
  */
-async function chat(messages, opts) {
+async function chatOnce(messages, opts) {
   const cfg = getConfig();
   const o = opts || {};
   // opts.api = { baseUrl, apiKey, model }：工作台自带的中转配置，缺省回落到全局默认
@@ -622,33 +667,87 @@ async function chat(messages, opts) {
     throw e;
   }
 
-  const json = await requestJson(
-    joinUrl(baseUrl, 'chat/completions'),
-    {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        authorization: 'Bearer ' + apiKey,
-      },
-      body: JSON.stringify({
-        model,
-        messages,
-        temperature: typeof o.temperature === 'number' ? o.temperature : cfg.temperature,
-        max_tokens: o.maxTokens || cfg.maxTokens,
-        stream: false,
-      }),
-    },
-    120000
-  );
+  const temperature = typeof o.temperature === 'number' ? o.temperature : cfg.temperature;
+  const maxTokens = o.maxTokens || cfg.maxTokens;
 
-  const choice = (json.choices && json.choices[0]) || {};
-  const msg = choice.message || {};
-  let content = msg.content;
-  if (Array.isArray(content)) {
-    content = content.map((p) => (typeof p === 'string' ? p : p.text || '')).join('');
+  try {
+    const json = await requestJson(
+      joinUrl(baseUrl, 'chat/completions'),
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: 'Bearer ' + apiKey,
+        },
+        body: JSON.stringify({
+          model,
+          messages,
+          temperature,
+          max_tokens: maxTokens,
+          stream: false,
+        }),
+      },
+      120000
+    );
+
+    const choice = (json.choices && json.choices[0]) || {};
+    const msg = choice.message || {};
+    let content = msg.content;
+    if (Array.isArray(content)) {
+      content = content.map((p) => (typeof p === 'string' ? p : p.text || '')).join('');
+    }
+    if (!content && typeof choice.text === 'string') content = choice.text;
+    return String(content || '').trim();
+  } catch (err) {
+    // 部分中转站已停用 chat/completions，只保留 Responses API：自动换接口重试一次
+    if (!wantsResponses(err)) throw err;
+    const { instructions, input } = toResponsesInput(messages);
+    const body = { model, input };
+    if (instructions) body.instructions = instructions;
+    if (maxTokens) body.max_output_tokens = maxTokens;
+    const json = await requestJson(
+      joinUrl(baseUrl, 'responses'),
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: 'Bearer ' + apiKey,
+        },
+        body: JSON.stringify(body),
+      },
+      120000
+    );
+    const text = extractResponsesText(json);
+    if (!text) throw err;
+    return text;
   }
-  if (!content && typeof choice.text === 'string') content = choice.text;
-  return String(content || '').trim();
+}
+
+/**
+ * 带配置兜底的对话入口。
+ *
+ * 历史上把一套 key 写死进了 DEFAULTS，早期浏览器又把它导进了 localStorage，
+ * 导致前端每次都带着失效 key 请求、三个生成功能全部 401。这里在鉴权失败时
+ * 自动改用服务端设置面板保存的那套配置重试一次，用户无感知。
+ */
+async function chat(messages, opts) {
+  const o = opts || {};
+  try {
+    return await chatOnce(messages, o);
+  } catch (err) {
+    const code = String((err && err.code) || '');
+    const status = Number((err && err.status) || 0);
+    const authFail = status === 401 || status === 403 || code === 'ai.http.401' || code === 'ai.http.403';
+    if (!authFail) throw err;
+
+    const saved = activeApi();
+    // 传入的和已保存的是同一套就没必要重试
+    const incoming = o.api || {};
+    if (!saved) throw err;
+    if (saved.apiKey === incoming.apiKey && saved.model === incoming.model) throw err;
+
+    return await chatOnce(messages, Object.assign({}, o, { api: saved }));
+  }
 }
 
 module.exports = {
@@ -666,5 +765,6 @@ module.exports = {
   imageToDataUrl,
   maskKey,
   normalizeBaseUrl,
+  activeApi,
   CONFIG_FILE,
 };

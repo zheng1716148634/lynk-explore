@@ -3,10 +3,31 @@
 const crypto = require('crypto');
 
 const lynk = require('../lynk-client');
-const auth = require('./auth');
 const ai = require('../ai');
+const studioRoutes = require('./studio');
 
-const fail = auth.fail;
+function fail(message, extra) {
+  return Object.assign({ ok: false, message }, extra || {});
+}
+
+/**
+ * 首页「API 配置」把三件套存在浏览器 localStorage，请求时随 body.api 带上来。
+ * 带了就用它（服务端不落盘，只在这次请求里用），没带才回落到服务端保存的配置/写死默认。
+ */
+function pickClientApi(raw) {
+  const a = raw && typeof raw === 'object' ? raw : null;
+  if (!a) return null;
+  const baseUrl = String(a.baseUrl || '').trim();
+  const apiKey = String(a.apiKey || '').trim();
+  const model = String(a.model || '').trim();
+  if (!apiKey || !model) return null;
+  return { baseUrl, apiKey, model };
+}
+
+/** 本次请求该用哪套 API：浏览器带的最优先，其次服务端存档，最后创作台那套 */
+function resolveApi(raw) {
+  return pickClientApi(raw) || (ai.activeApi ? ai.activeApi() : null) || studioRoutes.chatApi();
+}
 
 /* ------------------------------------------------------------------ */
 /* 工具                                                                */
@@ -99,8 +120,6 @@ const COMMENT_ERROR_MAP = {
   'content.relation.blocked': '由于对方设置，您暂时无法评论',
   'mcc.ucontent.manage.is.blacked': '你已被对方拉黑，无法评论',
   'dynamic.not.exist': '内容不存在或已删除',
-  'user-not-login': '请先登录后再评论',
-  'user-login-invalid-expired': '登录已失效，请重新登录',
 };
 
 /**
@@ -440,8 +459,6 @@ async function hotComments(ctx) {
 
 /** POST /api/explore/comment */
 async function createComment(ctx) {
-  if (!ctx.session) return fail('请先登录后再评论', { code: 'user-not-login' });
-
   const b = ctx.body || {};
   const content = String(b.content || '').trim();
   if (!String(b.relaCode || '').trim()) return fail('缺少内容 id');
@@ -449,8 +466,8 @@ async function createComment(ctx) {
   if (content.length > 500) return fail('评论最多 500 字');
 
   const r = await postComment({
-    token: ctx.session.token,
-    user: ctx.session.user,
+    token: ctx.token,
+    user: null,
     relaCode: String(b.relaCode || '').trim(),
     content,
     displayParentId: b.displayParentId,
@@ -468,7 +485,6 @@ async function createComment(ctx) {
 
 /** DELETE /api/explore/comment?commentId=&typeCode= */
 async function deleteComment(ctx) {
-  if (!ctx.session) return fail('请先登录', { code: 'user-not-login' });
   const commentId = String(ctx.query.commentId || (ctx.body && ctx.body.commentId) || '').trim();
   if (!commentId) return fail('缺少评论 id');
   const typeCode = String(ctx.query.typeCode || 'content-comment');
@@ -477,7 +493,7 @@ async function deleteComment(ctx) {
     path: '/app/explore/home-page/v3/comment/delete',
     method: 'DELETE',
     params: { commentId, typeCode },
-    token: ctx.session.token,
+    token: ctx.token,
   });
   if (res && res.code === 'success' && res.data) return { ok: true };
   return fail((res && res.message) || '删除失败', { code: res && res.code });
@@ -485,7 +501,6 @@ async function deleteComment(ctx) {
 
 /** POST /api/explore/thumb  { id, thumbed } */
 async function thumb(ctx) {
-  if (!ctx.session) return fail('请先登录', { code: 'user-not-login' });
   const b = ctx.body || {};
   const id = String(b.id || '').trim();
   if (!id) return fail('缺少内容 id');
@@ -493,7 +508,7 @@ async function thumb(ctx) {
     path: '/app/explore/home-page/article/operation/agree',
     method: 'POST',
     params: { itemId: id, type: 'ThumbCount', isForward: Boolean(b.thumbed) },
-    token: ctx.session.token,
+    token: ctx.token,
   });
   if (res && res.code === 'success') {
     articleCache.delete(id);
@@ -592,9 +607,8 @@ async function square(ctx) {
   };
 }
 
-/** GET /api/explore/square/follow?pageNo=1  广场「关注」流（需登录） */
+/** GET /api/explore/square/follow?pageNo=1  广场「关注」流 */
 async function squareFollow(ctx) {
-  if (!ctx.session) return fail('请先登录后再看关注流', { code: 'user-not-login' });
   const pageNo = Math.max(1, Number(ctx.query.pageNo) || 1);
   const refreshType = pageNo === 1 ? 'OPEN' : 'MORE';
 
@@ -602,7 +616,7 @@ async function squareFollow(ctx) {
     path: '/app/explore/home-page/square/follow',
     method: 'POST',
     body: { refreshType, pageNo },
-    token: ctx.session.token,
+    token: ctx.token,
   });
   if (!res || res.code !== 'success') {
     return fail((res && res.message) || '关注流加载失败', { code: res && res.code });
@@ -726,8 +740,6 @@ async function dynamicComments(ctx) {
  * 风控（盾山）参数与文章评论同一套，但 commentTopicType 动态固定为 2。
  */
 async function createDynamicComment(ctx) {
-  if (!ctx.session) return fail('请先登录后再评论', { code: 'user-not-login' });
-
   const b = ctx.body || {};
   const relaCode = String(b.relaCode || '').trim();
   const typeCode = String(b.typeCode || '').trim();
@@ -772,7 +784,7 @@ async function createDynamicComment(ctx) {
     method: 'POST',
     params,
     body: { content, skipDunshanFlag: 0 },
-    token: ctx.session.token,
+    token: ctx.token,
     headers: {
       use_security: 'true',
       risk_type: '2',
@@ -785,7 +797,7 @@ async function createDynamicComment(ctx) {
       ok: true,
       comment: normComment(
         Object.assign({ content, createdOn: String(Date.now()) }, res.data || {}),
-        meFromUser(ctx.session.user)
+        meFromUser(null)
       ),
     };
   }
@@ -952,6 +964,9 @@ async function topicCompose(ctx) {
     ? refs.map((s, i) => (i + 1) + '. ' + String(s).replace(/\s+/g, ' ').slice(0, 120)).join('\n')
     : '（暂时拿不到参考动态，按话题名自由发挥）';
 
+  // 用首页「API 配置」里那套（随请求带上来），没带才用服务端存档
+  const apiOpts = resolveApi(b.api);
+
   const system =
     '你是领克（Lynk & Co）车主社区里的真实车主，经常在社区发动态。' +
     '你写的东西要像真人随手发的：口语化、有具体场景或细节、带点情绪，' +
@@ -975,7 +990,7 @@ async function topicCompose(ctx) {
         { role: 'system', content: system },
         { role: 'user', content: user },
       ],
-      { maxTokens: 500 }
+      Object.assign({ maxTokens: 500 }, apiOpts ? { api: apiOpts } : {})
     );
     if (!content) return fail('AI 没有返回内容，请重试');
     return {
@@ -990,6 +1005,150 @@ async function topicCompose(ctx) {
 }
 
 /* ------------------------------------------------------------------ */
+/* AI 生成「文章」（标题 + 摘要 + 正文），供用户复制到领克 App 投稿        */
+/* ------------------------------------------------------------------ */
+
+/**
+ * 领克社区文章的范式（取自真实文章样本分析，见 2032358632007651328）：
+ * - 标题：6~12 字文艺短句，有意境，如「在旷野，与风并肩」
+ * - 摘要：一句场景化概括，10~20 字，如「把城市的喧嚣丢在身后，一头扎进西北的辽阔」
+ * - 正文：3~6 段，每段配 1 张图；第一人称、口语化、抓具体场景与感官细节
+ *         （路况/车色/天气/声音/情绪），段落间留空方便插图；结尾一句升华，可带 1 个 emoji
+ * - 标签：车型 / 栏目 / 场景，如「领克07」「驾旅记」
+ */
+const ARTICLE_STYLE_RULE =
+  '你写的是领克车主社区「领地」里的图文文章，风格范式如下，务必遵守：\n' +
+  '1. 标题：6~12 字的文艺短句，简短有意境，不要问句、不要标题党，例如「在旷野，与风并肩」。\n' +
+  '2. 摘要：一句话场景化概括，10~20 字，读起来像正文的引子，不要复述标题。\n' +
+  '3. 正文：3~6 段，每段 40~120 字；第一人称、口语化、真诚，不要广告腔和 AI 腔；' +
+  '每段抓 1~2 个具体细节（地点、路况、车色、天气、声音、某个瞬间、情绪），' +
+  '多写画面和感官，少写空泛形容词；段落之间空一行，每段之后适合配一张图；' +
+  '结尾用一两句自然升华，可带 1 个 emoji，但不要网络梗、不要用排比句。\n' +
+  '4. 标签：给 1~3 个贴合内容的标签，如车型（领克07/领克08/领克Z10）、栏目（驾旅记/用车日常）、场景（露营/自驾）。';
+
+/** 从 AI 输出里稳健解析出 JSON（兼容 ```json 代码块 / 前后夹带文字） */
+function parseJsonLoose(text) {
+  if (!text) return null;
+  const s = String(text).trim();
+  const tryParse = (x) => {
+    try {
+      return JSON.parse(x);
+    } catch (_) {
+      return null;
+    }
+  };
+  const direct = tryParse(s);
+  if (direct) return direct;
+  const fenced = s.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fenced) {
+    const v = tryParse(fenced[1].trim());
+    if (v) return v;
+  }
+  const first = s.indexOf('{');
+  const last = s.lastIndexOf('}');
+  if (first >= 0 && last > first) {
+    const v = tryParse(s.slice(first, last + 1));
+    if (v) return v;
+  }
+  return null;
+}
+
+/**
+ * POST /api/explore/article-compose
+ * body: { subject, hint?, refId?, tone? }
+ * 依据领克文章范式生成 { title, digest, body, tags }，用户复制到领克 App 逐段粘贴、自行配图发布。
+ * refId 可选：传一篇领克文章 id，会拉它的正文作为口吻/选材参考（不照抄）。
+ */
+async function articleCompose(ctx) {
+  const b = ctx.body || {};
+  const subject = String(b.subject || '').trim();
+  const hint = String(b.hint || '').trim().slice(0, 400);
+  const tone = String(b.tone || '').trim().slice(0, 40);
+  const refId = String(b.refId || '').trim();
+  if (!subject) return fail('请先写下你想写的主题');
+  if (subject.length > 80) return fail('主题请控制在 80 字以内');
+
+  // 有参考文章就拉它的正文做风格采样（失败不影响生成）
+  let refText = '';
+  if (refId) {
+    try {
+      const data = await getArticle(refId, ctx.token);
+      if (data) {
+        const text = htmlToText(data.detail || '');
+        refText = String(text)
+          .replace(/\s+/g, ' ')
+          .slice(0, 700);
+      }
+    } catch (_) {
+      /* 参考文章拉取失败时按范式自由发挥 */
+    }
+  }
+
+  const system =
+    '你是开了多年领克的资深车主，在领克车主社区「领地」发图文文章，' +
+    '文字真诚、有画面感，常被官方推荐。你只输出成品文章，不解释、不写写作建议。\n\n' +
+    ARTICLE_STYLE_RULE;
+
+  let user =
+    '请以这个主题写一篇领克社区文章：' + subject + '\n';
+  if (hint) user += '\n补充说明（务必纳入）：' + hint + '\n';
+  if (tone) user += '\n语气倾向：' + tone + '\n';
+  if (refText) {
+    user +=
+      '\n下面是一篇领克社区的真实文章，学习它的口吻和选材角度，但不要照抄、不要雷同：\n' +
+      refText +
+      '\n';
+  }
+  user +=
+    '\n严格只输出一个 JSON 对象，不要任何多余文字，字段如下：\n' +
+    '{"title":"标题","digest":"摘要10~20字","body":"正文，段落之间用两个换行符分隔","tags":["标签1","标签2"]}\n' +
+    '注意 body 里只放正文文字，不要写 [图片] 之类的占位符——用户会自己配图。';
+
+  // 优先用用户在「API 配置」里保存的那套（随请求带上来）
+  let apiOpts = resolveApi(b.api);
+
+  try {
+    const raw = await ai.chat(
+      [
+        { role: 'system', content: system },
+        { role: 'user', content: user },
+      ],
+      Object.assign({ maxTokens: 1200 }, apiOpts ? { api: apiOpts } : {})
+    );
+    if (!raw) return fail('AI 没有返回内容，请重试');
+
+    const j = parseJsonLoose(raw);
+    if (!j || typeof j !== 'object') {
+      // 兜底：模型没按 JSON 输出时，把原文当正文返回，让前端仍可用
+      return {
+        ok: true,
+        title: '',
+        digest: '',
+        body: String(raw).trim(),
+        tags: [],
+        notice: 'AI 这次没有按结构返回，已把原文放进正文，可手动拆分标题和摘要',
+      };
+    }
+
+    const title = String(j.title || '').trim().replace(/^["'「]|["'」]$/g, '').slice(0, 40);
+    const digest = String(j.digest || j.summary || j.desc || '').trim().replace(/^["'「]|["'」]$/g, '').slice(0, 30);
+    let body = j.body != null ? j.body : j.content != null ? j.content : '';
+    if (Array.isArray(body)) body = body.join('\n\n');
+    body = String(body).trim();
+    // 去掉模型偶尔塞进正文的配图占位符
+    body = body.replace(/^\s*\[图片\]\s*$/gm, '').replace(/\n{3,}/g, '\n\n').trim();
+    const tags = Array.isArray(j.tags)
+      ? j.tags.map((t) => String(t).trim().replace(/^#/, '')).filter(Boolean).slice(0, 3)
+      : [];
+
+    if (!body) return fail('AI 生成的正文为空，请重试');
+    return { ok: true, title, digest, body, tags };
+  } catch (err) {
+    return fail(err.message || 'AI 生成失败', { code: err.code || 'ai.article' });
+  }
+}
+
+/* ------------------------------------------------------------------ */
 /* 发布动态（复刻官方 activity/publishStatus/page-publishStatus）        */
 /* ------------------------------------------------------------------ */
 
@@ -998,8 +1157,6 @@ const PUBLISH_ERROR_MAP = {
   'article.dunshan.reject': '操作过快，请一小时之后再试',
   'geely.contentsecurity.text.error': '内容未通过官方社区安全检查，请修改文案后重试',
   'geely.contentsecurity.image.error': '图片未通过官方社区安全检查，请更换图片后重试',
-  'user-not-login': '请先登录后再发布',
-  'user-login-invalid-expired': '登录已失效，请重新登录',
 };
 
 /**
@@ -1010,8 +1167,6 @@ const PUBLISH_ERROR_MAP = {
  *           topicTagContents, topicTags, skipDunshanFlag }
  */
 async function publish(ctx) {
-  if (!ctx.session) return fail('请先登录后再发布动态', { code: 'user-not-login' });
-
   const b = ctx.body || {};
   const content = String(b.content || '').trim();
   if (!content) return fail('请填写动态内容');
@@ -1054,7 +1209,7 @@ async function publish(ctx) {
     method: 'POST',
     params,
     body,
-    token: ctx.session.token,
+    token: ctx.token,
     headers: Object.assign(
       { use_security: 'true' },
       b.certifyId ? { certifyId: String(b.certifyId) } : {},
@@ -1148,7 +1303,6 @@ async function ossUpload(buffer, ext) {
  * 返回 { ok, url }，url 直接可用于 dynamics/create 的图片列表。
  */
 async function uploadImage(ctx) {
-  if (!ctx.session) return fail('请先登录后再上传图片', { code: 'user-not-login' });
   const b = ctx.body || {};
   let data = String(b.data || '');
   if (!data) return fail('缺少图片数据');
@@ -1195,6 +1349,7 @@ module.exports = {
   topics,
   topicDetail,
   topicCompose,
+  articleCompose,
   publish,
   uploadImage,
   dynamicDetail,

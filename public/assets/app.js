@@ -92,184 +92,173 @@ window.LX = (function () {
     location.href = url;
   }
 
-  /* ---------- 人机验证（极验 v4 滑块，登录页/发布页共用） ---------- */
-
-  let geeInstance = null;
-  let geeScriptPromise = null;
-  let geeConfigPromise = null;
-
-  function geeScriptCandidates(cfgx) {
-    const list = [];
-    const staticServer = (cfgx.staticServer || '').replace(/\/+$/, '');
-    if (staticServer) {
-      // 官方静态目录形如 .../www/js/，而 gt4.js 在 .../www/ 下
-      list.push(staticServer.replace(/\/js$/, '') + '/gt4.js');
-      list.push(staticServer + '/gt4.js');
-    }
-    list.push('https://static.geetest.com/v4/gt4.js');
-    return list;
-  }
-
-  function loadScriptOnce(src) {
-    return new Promise((resolve, reject) => {
-      const s = document.createElement('script');
-      s.src = src;
-      s.async = true;
-      s.onload = () => resolve(src);
-      s.onerror = () => reject(new Error('脚本加载失败：' + src));
-      document.head.appendChild(s);
-    });
-  }
-
-  function ensureGeeScript(cfgx) {
-    if (typeof window.initGeetest === 'function') return Promise.resolve();
-    if (!geeScriptPromise) {
-      const urls = geeScriptCandidates(cfgx);
-      geeScriptPromise = (async () => {
-        let lastErr;
-        for (const u of urls) {
-          try {
-            await loadScriptOnce(u);
-            if (typeof window.initGeetest === 'function') return;
-          } catch (e) {
-            lastErr = e;
-          }
-        }
-        geeScriptPromise = null;
-        throw lastErr || new Error('验证组件加载失败');
-      })();
-    }
-    return geeScriptPromise;
-  }
-
-  function geeMask(show, text) {
-    let mask = document.getElementById('lxGeeMask');
-    if (!mask) {
-      mask = document.createElement('div');
-      mask.id = 'lxGeeMask';
-      mask.className = 'captcha-mask';
-      mask.innerHTML =
-        '<div class="captcha-card"><span class="spinner"></span><span id="lxGeeMaskText">正在加载安全验证…</span></div>';
-      document.body.appendChild(mask);
-    }
-    if (text) mask.querySelector('#lxGeeMaskText').textContent = text;
-    mask.classList.toggle('show', Boolean(show));
-  }
-
   /**
-   * 拉起极验滑块，返回 certifyId（challenge）
-   * @param {string} scene 业务场景标识（mobileLoginSendsms / passwordLogin / publishDynamic…）
+   * 把输入框变成点得开的下拉候选框。
+   * 原生 datalist 在 iOS 浏览器上根本不弹、select 在内嵌 WebView 里也常点不开，
+   * 这里统一用 fixed 浮层实现：点输入框展开全部候选，输入内容时按关键字过滤。
+   * 浮层用不透明底色（页面主色 + 一层表面色），并且列表自己可以纵向滑动。
    */
-  function runCaptcha(scene) {
-    return new Promise(async (resolve, reject) => {
-      let settled = false;
-      const done = (fn, v) => {
-        if (settled) return;
-        settled = true;
-        geeMask(false);
-        fn(v);
-      };
+  function dropdown(input) {
+    if (!input) return { setItems() {}, open() {}, close() {} };
 
-      geeMask(true, '正在加载安全验证…');
+    let items = [];
+    let panel = null;
+    let opened = false;
+    let filtering = false;
 
-      let cfgx;
-      try {
-        cfgx = await api('/api/auth/captcha/config');
-        if (!cfgx.ok) throw new Error(cfgx.message || '获取验证配置失败');
-      } catch (e) {
-        return done(reject, e);
-      }
+    function ensurePanel() {
+      if (panel) return panel;
+      const style = document.createElement('style');
+      style.textContent =
+        '.lx-pick-item{display:block;padding:11px 12px;border-radius:8px;cursor:pointer;' +
+        'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px;line-height:1.35}' +
+        '.lx-pick-item + .lx-pick-item{margin-top:2px}' +
+        '.lx-pick-item:hover,.lx-pick-item.on{background:var(--brand-soft,rgba(255,255,255,.12))}';
+      document.head.appendChild(style);
 
-      // 官方未开启滑块时，会直接下发一个可用凭证
-      if (!cfgx.typeSwitch && cfgx.certifyId) return done(resolve, cfgx.certifyId);
+      panel = document.createElement('div');
+      panel.className = 'lx-pick-panel';
+      panel.style.cssText = [
+        'position:fixed',
+        'z-index:10000',
+        'display:none',
+        'box-sizing:border-box',
+        'padding:6px',
+        'border-radius:14px',
+        'overflow-y:auto',
+        'overscroll-behavior:contain',
+        '-webkit-overflow-scrolling:touch',
+        'touch-action:pan-y',
+        // 不透明底：主色打底 + 一层表面色叠加，避免任何情形下看起来是透明的
+        'background-color:var(--bg,#0a0e16)',
+        'background-image:linear-gradient(var(--surface-3,rgba(255,255,255,.13)),var(--surface-3,rgba(255,255,255,.13)))',
+        'border:1px solid var(--line-2,rgba(255,255,255,.14))',
+        'box-shadow:0 18px 40px rgba(0,0,0,.55)',
+        'font-size:14px',
+        'line-height:1.4',
+        'color:var(--text,#f2f5fa)',
+      ].join(';');
+      // 按住候选项时别让输入框先失焦，否则点击会被吞掉；
+      // 但不能拦浮层自己的滚动条拖动
+      panel.addEventListener('mousedown', (e) => {
+        if (e.target.closest('.lx-pick-item')) e.preventDefault();
+      });
+      panel.addEventListener('click', (e) => {
+        const row = e.target.closest('.lx-pick-item[data-value]');
+        if (!row) return;
+        input.value = row.getAttribute('data-value');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        close();
+      });
+      document.body.appendChild(panel);
+      return panel;
+    }
 
-      try {
-        await ensureGeeScript(cfgx);
-      } catch (e) {
-        return done(reject, new Error('安全验证组件加载失败，请检查网络后重试'));
-      }
+    function viewarea() {
+      const vv = window.visualViewport;
+      if (vv && vv.height) return { top: vv.offsetTop, height: vv.height };
+      return { top: 0, height: window.innerHeight };
+    }
 
-      if (geeInstance) {
-        try {
-          geeInstance.destroy();
-        } catch (_) {}
-        geeInstance = null;
-      }
+    function place() {
+      const r = input.getBoundingClientRect();
+      const v = viewarea();
+      const maxH = Math.min(280, Math.max(140, v.height * 0.45));
+      panel.style.maxHeight = Math.round(maxH) + 'px';
+      const h = Math.min(panel.scrollHeight, maxH);
+      let top = r.bottom + 6;
+      if (top + h > v.top + v.height - 10) top = Math.max(v.top + 10, r.top - 6 - h);
+      panel.style.left = Math.max(10, Math.min(r.left, window.innerWidth - 190)) + 'px';
+      panel.style.width = Math.max(180, r.width) + 'px';
+      panel.style.top = Math.round(top) + 'px';
+    }
 
-      const timer = setTimeout(() => done(reject, new Error('安全验证超时，请重新尝试')), 180000);
+    function render() {
+      ensurePanel();
+      const kw = filtering ? String(input.value || '').trim().toLowerCase() : '';
+      const rows = kw ? items.filter((m) => String(m).toLowerCase().indexOf(kw) >= 0) : items;
+      const cur = String(input.value || '').trim();
+      panel.innerHTML = rows.length
+        ? rows
+            .map(
+              (m) =>
+                '<div class="lx-pick-item' +
+                (m === cur ? ' on' : '') +
+                '" data-value="' +
+                esc(m) +
+                '">' +
+                esc(m) +
+                '</div>'
+            )
+            .join('')
+        : '<div class="lx-pick-item" style="cursor:default;color:var(--text-3,#8d939c)">没有匹配的模型，可直接手填</div>';
+      panel.style.display = 'block';
+      place();
+      // 打开时把当前选中的项滚到可见位置
+      const on = panel.querySelector('.lx-pick-item.on');
+      if (on) panel.scrollTop = Math.max(0, on.offsetTop - panel.clientHeight / 2 + on.offsetHeight / 2);
+      else panel.scrollTop = 0;
+    }
 
-      try {
-        window.initGeetest(
-          {
-            captchaId: cfgx.captchaId,
-            product: 'bind',
-            protocol: 'https://',
-            apiServers: cfgx.apiServer ? [cfgx.apiServer] : undefined,
-            staticServers: cfgx.staticServer ? [cfgx.staticServer] : undefined,
-          },
-          (obj) => {
-            geeInstance = obj;
+    function open() {
+      if (!items.length) return;
+      filtering = false;
+      opened = true;
+      render();
+    }
 
-            if (typeof obj.onReady === 'function') {
-              obj.onReady(() => {
-                geeMask(false);
-                try {
-                  obj.showCaptcha();
-                } catch (err) {
-                  clearTimeout(timer);
-                  done(reject, new Error('验证窗口打开失败：' + err.message));
-                }
-              });
-            } else {
-              geeMask(false);
-              obj.showCaptcha();
-            }
+    function close() {
+      if (!panel) return;
+      panel.style.display = 'none';
+      opened = false;
+      filtering = false;
+    }
 
-            obj.onSuccess(() => {
-              const v = obj.getValidate() || {};
-              clearTimeout(timer);
-              if (!v.lot_number || !v.captcha_output || !v.pass_token) {
-                done(reject, new Error('未取到验证结果，请重新拖动滑块'));
-                return;
-              }
-              geeMask(true, '正在校验验证结果…');
-              api('/api/auth/captcha/validate', {
-                method: 'POST',
-                body: {
-                  lotNumber: v.lot_number,
-                  captchaOutput: v.captcha_output,
-                  passToken: v.pass_token,
-                  genTime: v.gen_time,
-                  scene: scene || 'publishDynamic',
-                },
-              })
-                .then((r) => {
-                  if (!r.ok || !r.challenge) throw new Error(r.message || '人机验证未通过');
-                  done(resolve, r.challenge);
-                })
-                .catch((err) => done(reject, err));
-            });
-
-            if (typeof obj.onClose === 'function') {
-              obj.onClose(() => {
-                clearTimeout(timer);
-                done(reject, new Error('已取消安全验证'));
-              });
-            }
-            if (typeof obj.onError === 'function') {
-              obj.onError(() => {
-                clearTimeout(timer);
-                done(reject, new Error('安全验证加载异常，请稍后重试'));
-              });
-            }
-          }
-        );
-      } catch (e) {
-        clearTimeout(timer);
-        done(reject, new Error('验证窗口初始化失败：' + e.message));
-      }
+    input.addEventListener('click', () => {
+      if (!items.length) return;
+      if (opened) close();
+      else open();
     });
+    input.addEventListener('input', () => {
+      if (!opened) return;
+      filtering = true;
+      render();
+    });
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') close();
+    });
+    document.addEventListener('pointerdown', (e) => {
+      if (!opened) return;
+      if (e.target === input || (panel && panel.contains(e.target))) return;
+      close();
+    });
+
+    // 页面/弹层滚动时跟着移动输入框，而不是一滚动就把列表关掉；
+    // 列表自身滚动（事件源在浮层内）完全放行。
+    function followScroll(e) {
+      if (!opened) return;
+      if (e && e.target && panel && panel.contains(e.target)) return;
+      const r = input.getBoundingClientRect();
+      const v = viewarea();
+      if (r.bottom < v.top || r.top > v.top + v.height) return close();
+      place();
+    }
+    window.addEventListener('scroll', followScroll, true);
+    window.addEventListener('resize', followScroll);
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', followScroll);
+      window.visualViewport.addEventListener('scroll', followScroll);
+    }
+
+    return {
+      setItems(list) {
+        items = Array.isArray(list) ? list.slice() : [];
+        if (opened) render();
+      },
+      open,
+      close,
+    };
   }
 
-  return { api, toast, img, esc, fromMs, relTime, fmtDate, qs, go, runCaptcha };
+  return { api, toast, img, esc, fromMs, relTime, fmtDate, qs, go, dropdown };
 })();

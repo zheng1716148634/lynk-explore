@@ -16,6 +16,11 @@
     topics: [], // { id, name }
   };
 
+  /** 首页「API 配置」里那套三件套：随请求带给服务端，避免用写死的默认 key */
+  function apiPayload() {
+    return (window.LXAPI && window.LXAPI.payload()) || null;
+  }
+
   document.getElementById('back').addEventListener('click', () => {
     if (history.length > 1) history.back();
     else location.href = '/list';
@@ -85,7 +90,7 @@
     try {
       const r = await api('/api/explore/topic-compose', {
         method: 'POST',
-        body: { topicId: t.id, name: t.name },
+        body: { topicId: t.id, name: t.name, api: apiPayload() },
       });
       // 已有内容就换行追加，空则直接填入
       contentInput.value = contentInput.value.trim()
@@ -98,10 +103,14 @@
         toast('已生成，不满意可再点一次换一版');
       }
     } catch (err) {
-      toast(err.message || 'AI 生成失败');
-      // 未配置 AI 时引导去配置页
-      if (err.code === 'ai.noKey' || err.code === 'ai.noModel') {
-        setTimeout(() => location.assign('/auto'), 1200);
+      const needKey = err.code === 'ai.http.401' || err.code === 'ai.http.403';
+      toast(
+        needKey ? 'AI Key 无效，请在首页右下角「API 配置」里换成自己的 Key' : err.message || 'AI 生成失败',
+        needKey ? 4200 : 2400
+      );
+      // 未配置 / Key 失效时引导去配置页
+      if (err.code === 'ai.noKey' || err.code === 'ai.noModel' || needKey) {
+        setTimeout(() => location.assign('/list'), 1800);
       }
     } finally {
       aiBtn.disabled = false;

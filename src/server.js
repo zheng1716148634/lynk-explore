@@ -7,14 +7,12 @@ const path = require('path');
 const { URL } = require('url');
 
 const cfg = require('./config');
-const sessions = require('./sessions');
-const authRoutes = require('./routes/auth');
 const exploreRoutes = require('./routes/explore');
 const autoRoutes = require('./routes/auto');
 const studioRoutes = require('./routes/studio');
 
 // 静态目录：本地开发是 <repo>/public；Vercel 打包后位置可能变成 /var/task/public，
-// 所以这里按候选路径找一遍（以 login.html 作为标记文件），避免打包后 404。
+// 所以这里按候选路径找一遍（以 list.html 作为标记文件），避免打包后 404。
 function pickPublicDir() {
   const cands = [
     process.env.LYNK_PUBLIC_DIR,
@@ -25,7 +23,7 @@ function pickPublicDir() {
   ].filter(Boolean);
   for (const dir of cands) {
     try {
-      if (fs.existsSync(path.join(dir, 'login.html'))) return dir;
+      if (fs.existsSync(path.join(dir, 'list.html'))) return dir;
     } catch (_) {
       /* ignore */
     }
@@ -119,19 +117,6 @@ function sseReload(req, res) {
 /* ------------------------------------------------------------------ */
 
 const routes = [
-  ['GET', '/api/auth/captcha/config', authRoutes.captchaConfig],
-  ['POST', '/api/auth/captcha/validate', authRoutes.captchaValidate],
-  ['POST', '/api/auth/sms/send', authRoutes.smsSend],
-  ['POST', '/api/auth/sms/login', authRoutes.smsLogin],
-  ['POST', '/api/auth/password/login', authRoutes.passwordLogin],
-  ['POST', '/api/auth/browser/start', authRoutes.browserStart],
-  ['GET', '/api/auth/browser/status', authRoutes.browserStatus],
-  ['POST', '/api/auth/browser/cancel', authRoutes.browserCancel],
-  ['POST', '/api/auth/token', authRoutes.tokenLogin],
-  ['GET', '/api/auth/me', authRoutes.me],
-  ['GET', '/api/auth/session-status', authRoutes.sessionStatus],
-  ['POST', '/api/auth/logout', authRoutes.logout],
-
   ['GET', '/api/explore/tabs', exploreRoutes.tabs],
   ['GET', '/api/explore/feed', exploreRoutes.feed],
   ['GET', '/api/explore/square', exploreRoutes.square],
@@ -140,6 +125,7 @@ const routes = [
   ['GET', '/api/explore/topics', exploreRoutes.topics],
   ['GET', '/api/explore/topic', exploreRoutes.topicDetail],
   ['POST', '/api/explore/topic-compose', exploreRoutes.topicCompose],
+  ['POST', '/api/explore/article-compose', exploreRoutes.articleCompose],
   ['POST', '/api/explore/publish', exploreRoutes.publish],
   ['POST', '/api/explore/upload', exploreRoutes.uploadImage],
   ['GET', '/api/explore/dynamic', exploreRoutes.dynamicDetail],
@@ -153,6 +139,7 @@ const routes = [
   ['POST', '/api/explore/thumb', exploreRoutes.thumb],
 
   ['GET', '/api/auto/config', autoRoutes.getConfig],
+  ['GET', '/api/auto/config/export', autoRoutes.exportLegacyConfig],
   ['POST', '/api/auto/config', autoRoutes.saveConfig],
   ['POST', '/api/auto/models', autoRoutes.models],
   ['POST', '/api/auto/profile/save', autoRoutes.saveProfile],
@@ -190,14 +177,13 @@ const MIME = {
 };
 
 const PAGES = {
-  '/login': 'login.html',
   '/list': 'list.html',
   '/article': 'article.html',
   '/dynamic': 'dynamic.html',
   '/topics': 'topics.html',
   '/topic': 'topic.html',
   '/publish': 'publish.html',
-  '/auto': 'auto.html',
+  '/write': 'write.html',
   '/studio': 'studio.html',
 };
 
@@ -359,7 +345,7 @@ async function handle(req, res) {
   if (pathname === '/api/health') {
     let publicOk = false;
     try {
-      publicOk = fs.existsSync(path.join(PUBLIC_DIR, PAGES['/login']));
+      publicOk = fs.existsSync(path.join(PUBLIC_DIR, PAGES['/list']));
     } catch (_) {
       publicOk = false;
     }
@@ -369,33 +355,20 @@ async function handle(req, res) {
       serverless: Boolean(cfg.IS_SERVERLESS),
       publicDir: PUBLIC_DIR,
       publicOk,
-      browserLogin: Boolean(!cfg.IS_SERVERLESS && require('./browser-login').loadPlaywright()),
     });
   }
 
   // API 路由
   const route = routes.find(([m, p]) => m === req.method && p === pathname);
   if (route) {
-    const cookies = sessions.parseCookies(req);
-    const session = sessions.get(cookies.lx_sid) || null;
-
     const ctx = {
       req,
       res,
       query,
       body: req.method === 'POST' || req.method === 'DELETE' ? await readBody(req) : {},
-      session,
-      token: session ? session.token : '',
+      session: null,
+      token: '',
       deviceId: String(req.headers['x-device-id'] || ''),
-      setSessionCookie(sid) {
-        res.setHeader(
-          'set-cookie',
-          'lx_sid=' + sid + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' + Math.floor(cfg.SESSION_TTL / 1000)
-        );
-      },
-      clearSessionCookie() {
-        res.setHeader('set-cookie', 'lx_sid=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
-      },
     };
 
     try {
@@ -465,7 +438,6 @@ if (require.main === module) {
     console.log('');
     console.log('  领克·领地 复刻版已启动');
     console.log('  本地地址： http://localhost:' + cfg.PORT);
-    console.log('  登录页：   http://localhost:' + cfg.PORT + '/login');
     console.log('  列表页：   http://localhost:' + cfg.PORT + '/list');
     // 局域网地址：手机连同一 Wi-Fi 可直接访问调试
     const lan = [];
