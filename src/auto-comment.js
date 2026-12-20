@@ -296,23 +296,49 @@ function buildMessages(cfg, article, images, retryHint) {
   ];
 }
 
+/** 兜底模型可能只支持纯文本（如 deepseek text-only），这类请求失败要能识别出来 */
+function isImageUnsupported(err) {
+  const s = String((err && err.message) || '') + ' ' + String((err && err.detail) || '');
+  const code = String((err && err.code) || '');
+  const status = Number((err && err.status) || 0);
+  // 文本模型收到图片会直接 400；带大图请求也可能把连接压断（fetch failed）
+  if (code === 'ai.network' || status === 400 || status === 413 || status === 415) return true;
+  return /text-only|does not support (image|images|vision|audio)|不支持图片|不支持图像|不支持多模态|image.*not supported|vision.*not/i.test(
+    s
+  );
+}
+
 async function generateComment(article, cfg, opts) {
   const images = opts && opts.images ? opts.images : await collectImages(article, cfg);
   const recent = recentComments(20);
 
   let last = '';
-  for (let attempt = 0; attempt < 3; attempt++) {
+  let attempt = 0;
+  let useImages = images.length > 0;
+  while (attempt < 3) {
     const hint =
       attempt === 0
         ? ''
         : '刚才那条像在点评了，换个说法：别评价对方写得好不好、也别概括内容，' +
           '就当自己刚刷到这条，顺口说说你羡慕哪个画面、想起自己去过的什么地方。';
 
-    const messages = buildMessages(cfg, article, images, hint);
+    const messages = buildMessages(cfg, article, useImages ? images : [], hint);
     if (attempt > 0) messages.push({ role: 'user', content: '注意：不要和这条重复 —— ' + last });
 
     state.stats.aiCalls++;
-    const raw = await ai.chat(messages);
+    let raw;
+    try {
+      raw = await ai.chat(messages);
+    } catch (err) {
+      // 当前模型不支持读图（比如配到了文本模型）：去掉图片重来一次
+      if (useImages && isImageUnsupported(err)) {
+        useImages = false;
+        log('warn', '当前模型不支持图片输入，改为只看文字生成');
+        continue;
+      }
+      throw err;
+    }
+    attempt++;
     const text = sanitizeComment(raw, cfg);
     last = text;
 

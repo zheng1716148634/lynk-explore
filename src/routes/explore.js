@@ -917,14 +917,34 @@ async function topicDetail(ctx) {
 /* ------------------------------------------------------------------ */
 
 /**
- * POST /api/explore/topic-compose  body: { topicId }
+ * 去掉文案里的「话题标签」和「@提及」，只保留纯文案正文。
+ * 生成结果、参考动态、以及前端复制都会用到，确保输出和复制都不带 #话题# / @某人。
+ */
+function stripDecorations(text) {
+  return String(text || '')
+    // 成对的话题标签 #xxx#（含中间空白），整个移除
+    .replace(/#([^#\r\n]{1,40})#/g, '')
+    // 落单的话题标签 #xxx（行首/空白后到空白或结尾）
+    .replace(/(^|\s)#[\w\u4e00-\u9fa5·\-]{1,30}(?=\s|$)/g, '$1')
+    // @ 提及：@后面跟昵称（中文/字母/数字/下划线/点），到空白或标点为止
+    .replace(/@[\w\u4e00-\u9fa5·.\-]{1,30}/g, '')
+    // 收尾：压缩多余空格 / 空行
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/**
+ * POST /api/explore/topic-compose  body: { topicId, name?, hint? }
  * 拉话题介绍（remark/eventGuidelines）+ 话题下热门动态做参考，交给 AI 生成一条
- * 符合话题要求的动态文案，用户只需补图发布。
+ * 符合话题要求、并参考用户「导向文案」的动态文案。返回纯文案（不带话题标签和 @ 提及）。
  */
 async function topicCompose(ctx) {
   const b = ctx.body || {};
   const topicId = String(b.topicId || '').trim();
   const nameHint = String(b.name || '').trim();
+  const guidance = String(b.hint || '').trim().slice(0, 1000);
   if (!topicId && !nameHint) return fail('请先选择一个话题');
 
   let topic = null;
@@ -961,7 +981,10 @@ async function topicCompose(ctx) {
   const aiForbidden = /AI|人工智能|机器人|机生成|自动生成/i.test(requirements);
 
   const refText = refs.length
-    ? refs.map((s, i) => (i + 1) + '. ' + String(s).replace(/\s+/g, ' ').slice(0, 120)).join('\n')
+    ? refs
+        .map((s, i) => (i + 1) + '. ' + stripDecorations(String(s).replace(/\s+/g, ' ').slice(0, 120)))
+        .filter(Boolean)
+        .join('\n')
     : '（暂时拿不到参考动态，按话题名自由发挥）';
 
   // 用首页「API 配置」里那套（随请求带上来），没带才用服务端存档
@@ -970,28 +993,34 @@ async function topicCompose(ctx) {
   const system =
     '你是领克（Lynk & Co）车主社区里的真实车主，经常在社区发动态。' +
     '你写的东西要像真人随手发的：口语化、有具体场景或细节、带点情绪，' +
-    '绝不要广告腔、AI 腔、排比句和客套话。';
+    '绝不要广告腔、AI 腔、排比句和客套话。' +
+    '你只输出一条纯文案正文，绝不输出话题标签、@提及、引号或任何解释说明。';
 
   const user =
-    '我要参与话题「#' + name + '#」，帮我写一条动态文案。\n\n' +
-    (requirements ? '话题要求：\n' + requirements + '\n\n' : '') +
-    '话题里的热门动态（学它们的口吻和选材角度，不要照抄）：\n' + refText + '\n\n' +
+    '我要参与话题「' + name + '」，帮我写一条动态文案。\n\n' +
+    (requirements ? '话题要求（只用来把握内容方向，不要把规则复述进文案）：\n' + requirements + '\n\n' : '') +
+    (guidance ? '我给的导向文案（务必围绕它来写，把它当成这条动态的核心内容）：\n' + guidance + '\n\n' : '') +
+    '话题里的热门动态（只学它们的口吻和选材角度，不要照抄，也不要照搬其中的话题标签和 @ 提及）：\n' +
+    refText +
+    '\n\n' +
     '要求：\n' +
     '- 60~140 字，第一人称，像发朋友圈一样自然\n' +
     '- 抓 1~2 个具体细节（场景/路线/配置/天气/情绪），不要空泛\n' +
-    '- 结尾带话题标签 #' + name + '#\n' +
+    '- 只输出文案正文本身：不要任何 #话题标签#，不要 @ 任何人，不要标题、引号、列表或写作建议\n' +
     '- 话题要求里可能有活动规则说明，参考它把握内容方向，但你必须输出一条完整的动态文案本身；' +
     '不要输出写作建议、规则复述或任何说明\n' +
     '- 只输出文案，不要引号';
 
   try {
-    const content = await ai.chat(
+    const raw = await ai.chat(
       [
         { role: 'system', content: system },
         { role: 'user', content: user },
       ],
       Object.assign({ maxTokens: 500 }, apiOpts ? { api: apiOpts } : {})
     );
+    // 兜底清理：即便模型偶尔带出话题标签 / @ 提及，也在这里剥掉，只留纯文案
+    const content = stripDecorations(raw);
     if (!content) return fail('AI 没有返回内容，请重试');
     return {
       ok: true,

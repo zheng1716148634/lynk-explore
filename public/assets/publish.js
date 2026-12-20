@@ -3,6 +3,7 @@
 (function () {
   const { api, toast, esc, qs } = window.LX;
 
+  const guideInput = document.getElementById('guideInput');
   const contentInput = document.getElementById('contentInput');
   const contentCount = document.getElementById('contentCount');
   const aiBtn = document.getElementById('aiBtn');
@@ -11,14 +12,30 @@
   const topicChips = document.getElementById('topicChips');
   const addTopicBtn = document.getElementById('addTopicBtn');
   const copyBtn = document.getElementById('copyBtn');
+  const reqBox = document.getElementById('reqBox');
+  const reqTopicName = document.getElementById('reqTopicName');
+  const reqBody = document.getElementById('reqBody');
 
   const state = {
     topics: [], // { id, name }
+    reqSeq: 0, // 防止话题快速切换时旧请求覆盖新结果
   };
 
   /** 首页「API 配置」里那套三件套：随请求带给服务端，避免用写死的默认 key */
   function apiPayload() {
     return (window.LXAPI && window.LXAPI.payload()) || null;
+  }
+
+  /** 去掉话题标签和 @ 提及，只留纯文案（与后端兜底清理保持一致） */
+  function cleanCopy(text) {
+    return String(text || '')
+      .replace(/#([^#\r\n]{1,40})#/g, '')
+      .replace(/(^|\s)#[\w\u4e00-\u9fa5·\-]{1,30}(?=\s|$)/g, '$1')
+      .replace(/@[\w\u4e00-\u9fa5·.\-]{1,30}/g, '')
+      .replace(/[ \t]{2,}/g, ' ')
+      .replace(/[ \t]+\n/g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
   }
 
   document.getElementById('back').addEventListener('click', () => {
@@ -43,7 +60,40 @@
     if (!btn) return;
     state.topics.splice(Number(btn.dataset.idx), 1);
     renderTopics();
+    refreshRequirement();
   });
+
+  /* ---------- 话题要求（从话题详情拉取，展示在页面里免得来回翻） ---------- */
+
+  async function refreshRequirement() {
+    const t = state.topics[0];
+    const seq = ++state.reqSeq;
+    if (!t || !t.id) {
+      reqBox.hidden = true;
+      return;
+    }
+    reqTopicName.textContent = '# ' + t.name + '#';
+    reqBody.innerHTML = '<span class="pub-req-loading">加载中…</span>';
+    reqBox.hidden = false;
+    try {
+      const r = await api('/api/explore/topic?id=' + encodeURIComponent(t.id) + '&pageSize=1');
+      if (seq !== state.reqSeq) return; // 期间话题变了，丢弃旧结果
+      const topic = r.topic || {};
+      const remark = String(topic.remark || '').trim();
+      const guidelines = String(topic.eventGuidelines || '').trim();
+      const parts = [];
+      if (remark) parts.push('<div class="pub-req-item"><b>话题介绍</b><p>' + esc(remark).replace(/\n/g, '<br>') + '</p></div>');
+      if (guidelines) parts.push('<div class="pub-req-item"><b>参与要求</b><p>' + esc(guidelines).replace(/\n/g, '<br>') + '</p></div>');
+      if (!parts.length) {
+        reqBody.innerHTML = '<span class="pub-req-empty">该话题暂无具体要求说明</span>';
+      } else {
+        reqBody.innerHTML = parts.join('');
+      }
+    } catch (_) {
+      if (seq !== state.reqSeq) return;
+      reqBody.innerHTML = '<span class="pub-req-empty">话题要求加载失败，可返回话题页查看</span>';
+    }
+  }
 
   // 从话题榜（picker 模式）带回来的选择
   function consumePick() {
@@ -60,6 +110,7 @@
         }
         state.topics.push({ id: String(p.id), name: String(p.name) });
         renderTopics();
+        refreshRequirement();
       }
     } catch (_) {
       /* ignore */
@@ -74,6 +125,7 @@
   if (qTopicId && qTopicName) {
     state.topics.push({ id: qTopicId, name: qTopicName });
     renderTopics();
+    refreshRequirement();
   }
 
   /* ---------- AI 生成文案 ---------- */
@@ -90,12 +142,14 @@
     try {
       const r = await api('/api/explore/topic-compose', {
         method: 'POST',
-        body: { topicId: t.id, name: t.name, api: apiPayload() },
+        body: { topicId: t.id, name: t.name, hint: guideInput.value.trim(), api: apiPayload() },
       });
+      // 只取纯文案（去掉偶发的话题标签和 @ 提及）
+      const text = cleanCopy(r.content);
       // 已有内容就换行追加，空则直接填入
       contentInput.value = contentInput.value.trim()
-        ? contentInput.value.trim() + '\n\n' + r.content
-        : r.content;
+        ? contentInput.value.trim() + '\n\n' + text
+        : text;
       contentInput.dispatchEvent(new Event('input'));
       if (r.notice) {
         toast(r.notice, 5200);
@@ -130,7 +184,8 @@
   }
 
   copyBtn.addEventListener('click', async () => {
-    const content = contentInput.value.trim();
+    // 只复制纯文案正文，不带话题标签和 @ 提及
+    const content = cleanCopy(contentInput.value);
     if (!content) return toast('请先填写或生成文案');
     let ok = false;
     // 手机通过 http://局域网IP 访问时 navigator.clipboard 不可用，

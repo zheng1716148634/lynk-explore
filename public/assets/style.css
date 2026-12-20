@@ -3112,6 +3112,23 @@ details.advanced textarea::placeholder {
   border-radius: var(--r-md);
   padding: 12px;
 }
+/* 导向文案框与生成文案框之间留间距 */
+.pub-guide-box {
+  margin-bottom: 14px;
+}
+.pub-field-label {
+  font-size: 13px;
+  color: var(--text-2);
+  margin-bottom: 6px;
+}
+.pub-field-label small {
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 400;
+}
+.pub-textarea.pub-guide {
+  min-height: 72px;
+}
 .pub-textarea {
   width: 100%;
   border: 0;
@@ -4835,3 +4852,55 @@ button:disabled,
   gap: 12px;
 }
 .ai-cfg-inline .ai-cfg-field { flex: 1; min-width: 0; }
+
+/* 话题文案页：话题要求展示卡 */
+.pub-req-box {
+  margin: 0 0 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  padding: 12px 14px;
+}
+.pub-req-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.pub-req-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--brand-ink);
+}
+.pub-req-topic {
+  font-size: 12px;
+  color: var(--text-3);
+}
+.pub-req-body {
+  max-height: 260px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.pub-req-item + .pub-req-item {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.pub-req-item b {
+  display: block;
+  font-size: 12px;
+  color: var(--text-2);
+  margin-bottom: 4px;
+}
+.pub-req-item p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--text-1);
+  word-break: break-word;
+}
+.pub-req-loading,
+.pub-req-empty {
+  font-size: 12px;
+  color: var(--text-3);
+}

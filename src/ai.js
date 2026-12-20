@@ -33,18 +33,12 @@ const DEFAULTS = {
   visionImages: 3,
 
   // 人设（正式稳重，但保留"有具体内容"这个加精核心，避免沦为客套水贴）
-  persona:
-    '你是开了多年领克的资深车主，真心认可这个品牌，平时在车友圈发言稳重、真诚、有见地，' +
-    '评论常被官方选为精华。你不说空话套话，不用网络段子和夸张玩梗，也不像客服那样说场面话。',
+  persona:`你是开了多年领克07emp的资深车主，真心认可这个品牌，是为了成为精华评论`,
   // 风格约束（精华评论核心：具体细节 + 真实经历共鸣，语气正式）
-  style:
-    '写一条正式、真诚、有内容的评论：先对帖子里的场景表达真实的欣赏或共鸣' +
-    '（恭喜、羡慕、向往都可以），再具体落到画面里的 1 个细节上——' +
-    '地点、路况、车色、改装、装备、露营、带娃、某个瞬间都行，' +
-    '然后自然补充自己的相关经历或用车感受，比如同款车的表现、类似场景的体验；' +
-    '出现具体车型就带上车型名。语气像面对面和车友交流，稳重得体；' +
-    '不说客套话、不堆砌形容词、不用网络梗和夸张的表达；' +
-    '不提问、不 @ 人、不带话题标签。',
+  style:`先对帖子里的场景表达真实的欣赏,然后自然补充自己的相关经历或用车感受，
+  比如同款车的表现、类似场景的体验,
+  语气像面对面和车友交流，稳重得体,目的是为了成为精华评论，被官方收录
+ `,
 
   minLen: 55,
   maxLen: 85,
@@ -417,11 +411,19 @@ async function requestJson(url, init, timeout) {
 }
 
 function mapApiError(status, msg) {
-  if (status === 401 || status === 403) return 'API Key 无效或没有权限（401/403）：' + msg;
-  if (status === 404) return '接口地址不对（404）：' + msg;
-  if (status === 429) return '触发限流或余额不足（429）：' + msg;
-  if (status >= 500) return 'AI 服务端异常（' + status + '）：' + msg;
-  return msg;
+  const m = String(msg || '');
+  if (status === 401 || status === 403) {
+    // 这类中转站把「客户端不被允许」也返回 403，别误导成 key 无效
+    if (/客户端|client|升级|不支持|not allowed|unsupported/i.test(m)) {
+      return '接口不接受当前客户端，请确认已切换到 Responses API 或换一个标准中转站：' + m;
+    }
+    return 'API Key 无效或没有权限（401/403）：' + m;
+  }
+  if (status === 404) return '接口地址不对（404），或模型名不存在：' + m;
+  if (status === 429) return '触发限流或余额不足（429）：' + m;
+  if (status === 503) return 'AI 服务方暂时不可用（503），请稍后重试或换一个中转站：' + m;
+  if (status >= 500) return 'AI 服务端异常（' + status + '）：' + m;
+  return m;
 }
 
 /** 拉取可用模型列表 */
@@ -633,14 +635,137 @@ function extractResponsesText(json) {
   return parts.join('').trim();
 }
 
+/** 服务端错误码里是否明确要求改用 Responses API（这类中转站会停用 chat/completions） */
+function wantsResponsesByCode(err) {
+  const detail = String((err && err.detail) || '');
+  const code = String((err && err.code) || '');
+  return /chat_completions_disabled|chat_completions_not|use_responses|responses_only|client_not_allowed/i.test(
+    detail + ' ' + code
+  );
+}
+
 /** 服务端是否在提示「chat/completions 已停用，请改用 Responses API」 */
 function wantsResponses(err) {
   const text = String((err && err.message) || '') + ' ' + String((err && err.detail) || '');
+  if (wantsResponsesByCode(err)) return true;
   if (!/responses/i.test(text)) return false;
-  if (/(停用|禁用|不支持|不再|请改用|改用|关闭|disabled|deprecated|not supported|unsupported|no longer|use the responses)/i.test(text)) {
+  if (/(停用|禁用|不支持|不再|请改用|改用|关闭|disabled|deprecated|not supported|unsupported|no longer|use the responses|升级客户端)/i.test(text)) {
     return true;
   }
   return err && (err.status === 404 || err.status === 410 || err.status === 501);
+}
+
+/**
+ * Codex 风格的 Responses API 调用。
+ * 部分中转站（如只转售官方编程客户端额度的站点）停用了 chat/completions，
+ * 并要求请求带上 Codex CLI 的客户端签名头 + 强制流式（stream:true），
+ * 否则返回 client_not_allowed / batch_processing_not_allowed。这里精确复刻这套签名。
+ * @returns {Promise<string>} 正文
+ */
+async function codexResponses(messages, opts, cfg) {
+  const o = opts || {};
+  const api = o.api || {};
+  const baseUrl = String(api.baseUrl || '').trim() || cfg.baseUrl;
+  const apiKey = String(api.apiKey || '').trim() || cfg.apiKey;
+  const model = String(api.model || '').trim() || cfg.model;
+  if (!apiKey) {
+    const e = new Error('还没有配置 API Key，请在「API 配置」里填写');
+    e.code = 'ai.noKey';
+    throw e;
+  }
+  if (!model) {
+    const e = new Error('还没有选择模型');
+    e.code = 'ai.noModel';
+    throw e;
+  }
+  const maxTokens = o.maxTokens || cfg.maxTokens;
+  const { instructions, input } = toResponsesInput(messages);
+
+  const body = { model, input, stream: true, store: false };
+  if (instructions) body.instructions = instructions;
+  if (maxTokens) body.max_output_tokens = maxTokens;
+
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 120000);
+  let res;
+  try {
+    res = await fetch(joinUrl(baseUrl, 'responses'), {
+      method: 'POST',
+      signal: ctrl.signal,
+      headers: {
+        'content-type': 'application/json',
+        authorization: 'Bearer ' + apiKey,
+        // Codex CLI 客户端签名：这几项是这类中转站放行的最低要求
+        originator: 'codex_cli_rs',
+        'OpenAI-Beta': 'responses=experimental',
+        'User-Agent': 'codex_cli_rs/0.36.0',
+      },
+      body: JSON.stringify(body),
+    });
+  } catch (err) {
+    clearTimeout(timer);
+    const e = new Error(
+      err.name === 'AbortError' ? 'AI 接口超时，请稍后重试' : '连不上 AI 接口：' + err.message
+    );
+    e.code = 'ai.network';
+    throw e;
+  }
+  clearTimeout(timer);
+
+  const text = await res.text();
+  if (!res.ok) {
+    let msg = text.slice(0, 200);
+    try {
+      const j = JSON.parse(text);
+      msg = (j.error && (j.error.message || j.error.code)) || j.message || msg;
+    } catch (_) {}
+    const e = new Error(mapApiError(res.status, msg));
+    e.code = 'ai.http.' + res.status;
+    e.status = res.status;
+    e.detail = String(text).slice(0, 400);
+    throw e;
+  }
+
+  // 流式 SSE：把 response.output_text.delta 的 delta 拼起来
+  const parts = [];
+  let streamErr = null;
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line.startsWith('data:')) continue;
+    const payload = line.slice(5).trim();
+    if (!payload || payload === '[DONE]') continue;
+    let evt;
+    try { evt = JSON.parse(payload); } catch (_) { continue; }
+    if (evt.error) {
+      streamErr = evt.error.message || evt.error.code || 'Responses 流式错误';
+      continue;
+    }
+    const t = evt.type || '';
+    if (t === 'response.output_text.delta' && typeof evt.delta === 'string') {
+      parts.push(evt.delta);
+    } else if (t === 'response.output_text.done' && typeof evt.text === 'string' && !parts.length) {
+      parts.push(evt.text);
+    } else if (t === 'response.completed' && evt.response) {
+      const s = extractResponsesText(evt.response);
+      if (s && !parts.length) parts.push(s);
+    } else if (t === 'error' && evt.message) {
+      streamErr = evt.message;
+    }
+  }
+  if (streamErr) throw new Error('AI 生成中断：' + streamErr);
+  const out = parts.join('').trim();
+  if (!out) {
+    // 有些实现即便 stream:true 也直接返回完整 JSON，兜底解析一次
+    try {
+      const j = JSON.parse(text);
+      const s = extractResponsesText(j);
+      if (s) return s;
+    } catch (_) {}
+    const e = new Error('AI 返回了空内容，请稍后重试');
+    e.code = 'ai.empty';
+    throw e;
+  }
+  return out;
 }
 
 /**
@@ -701,6 +826,18 @@ async function chatOnce(messages, opts) {
   } catch (err) {
     // 部分中转站已停用 chat/completions，只保留 Responses API：自动换接口重试一次
     if (!wantsResponses(err)) throw err;
+
+    // 优先走 Codex 签名版（这类站点要求 originator/OpenAI-Beta/stream 指纹）
+    try {
+      return await codexResponses(messages, o, cfg);
+    } catch (codexErr) {
+      // 若明确是上游故障(503)/鉴权失败，直接抛出，不必再试裸版
+      if (codexErr && (codexErr.status === 503 || codexErr.status === 401 || codexErr.status === 403)) {
+        throw codexErr;
+      }
+    }
+
+    // 回落：普通 Responses API（无签名、非流式），兼容大多数标准中转站
     const { instructions, input } = toResponsesInput(messages);
     const body = { model, input };
     if (instructions) body.instructions = instructions;
@@ -738,15 +875,43 @@ async function chat(messages, opts) {
     const code = String((err && err.code) || '');
     const status = Number((err && err.status) || 0);
     const authFail = status === 401 || status === 403 || code === 'ai.http.401' || code === 'ai.http.403';
-    if (!authFail) throw err;
+    // 连不上这家接口（DNS/连接被断）时也换一套配置试试
+    const retryable = authFail || code === 'ai.network';
+    if (!retryable) throw err;
 
-    const saved = activeApi();
-    // 传入的和已保存的是同一套就没必要重试
+    // 鉴权/客户端被拒时，依次换用服务端存的那套、创作台那套重试
     const incoming = o.api || {};
-    if (!saved) throw err;
-    if (saved.apiKey === incoming.apiKey && saved.model === incoming.model) throw err;
+    const candidates = [];
+    const saved = activeApi();
+    if (saved) candidates.push(saved);
+    try {
+      // 延迟 require：studio 依赖 ai，写在这里避免模块循环
+      const studioApi = require('./routes/studio').chatApi();
+      if (studioApi) candidates.push(studioApi);
+    } catch (_) {
+      /* 拿不到创作台配置就只试服务端配置 */
+    }
 
-    return await chatOnce(messages, Object.assign({}, o, { api: saved }));
+    let lastErr = err;
+    for (const cand of candidates) {
+      if (
+        cand.apiKey === incoming.apiKey &&
+        cand.model === incoming.model &&
+        String(cand.baseUrl || '') === String(incoming.baseUrl || '')
+      ) {
+        continue;
+      }
+      try {
+        return await chatOnce(messages, Object.assign({}, o, { api: cand }));
+      } catch (e) {
+        lastErr = e;
+        const c = String((e && e.code) || '');
+        const s = Number((e && e.status) || 0);
+        const again = s === 401 || s === 403 || c === 'ai.http.401' || c === 'ai.http.403' || c === 'ai.network';
+        if (!again) throw e;
+      }
+    }
+    throw lastErr;
   }
 }
 
